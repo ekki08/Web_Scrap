@@ -3,9 +3,9 @@ from scheduler import Scheduler
 scheduler = Scheduler()
 
 # Add some URLs
-scheduler.add_url("https://x.com/home")
-scheduler.add_url("https://www.instagram.com/explore/")
-scheduler.add_url("https://x.com/home")  # duplicate (ignored)
+scheduler.add_url("https://a")
+scheduler.add_url("https://a")
+scheduler.add_url("https://a")
 
 print("Queue size:", scheduler.size())
 

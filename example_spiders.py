@@ -7,18 +7,17 @@ import csv
 import json
 import sys
 
-root = os.path.dirname(os.path.dirname(__file__))
+root = os.path.dirname(__file__)
 if root not in sys.path:
     sys.path.append(root)
 
-
 try:
-    from Logger_manager import LoggerManager
+    from core.Logger_manager import LoggerManager
 except Exception:
-    # Backwards-compatible fallback for ad-hoc runs.
     from Logger_manager import LoggerManager
 
-# --- Simple local storage (you can reuse the earlier one) ---
+
+
 class LocalStorage:
     def __init__(self, base_dir="wb_storage"):
         self.base_dir = base_dir
@@ -68,12 +67,26 @@ class BaseSpider:
         else:
             self.logger.warning("⚠️ No data to save!")
 
-    def run(self):
+    def run(self, max_urls: int | None = None, delay: float = 1.0, debug: bool = False):
+        """Run spider.
+
+        Args:
+            max_urls: if set, limit to this many URLs (helpful for quick debugging).
+            delay: seconds to sleep between requests.
+            debug: when True, print parsed items to stdout for immediate feedback.
+        """
         self.logger.info(f"🚀 Spider '{self.name}' started.")
-        for url in self.start_requests():
+        headers ={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                  "AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/120.0.0.0 Safari/537.36","Accept-Language": "en-US,en;q=0.9",
+        }
+        for i, url in enumerate(self.start_requests()):
+            if max_urls is not None and i >= max_urls:
+                break
             try:
                 self.logger.info(f"Fetching: {url}")
-                response = requests.get(url)
+                # single request with headers and timeout
+                response = requests.get(url, headers=headers, timeout=10)
                 if response.status_code == 200:
                     parsed_items = self.parse(response.text, url)
                     # Normalize parsed_items to a list we can extend safely.
@@ -96,18 +109,18 @@ class BaseSpider:
                     self.logger.warning(f"Non-200 status code: {response.status_code} for {url}")
             except Exception as e:
                 self.logger.error(f"Error fetching {url}: {e}")
-            time.sleep(1)  # be polite — add delay
+            time.sleep(delay)  # be polite — add delay
         self.save_data()
         self.logger.info(f"✅ Spider '{self.name}' finished.")
     
 class KeywordSpider(BaseSpider):
-    def __init__(self, keyword="trade", urls=None):
+    def __init__(self, keyword="Trump", urls=None):
         super().__init__(keyword+"_spider")
         self.keyword = keyword.lower()
         self.start_urls = urls or [
-            "https://economictimes.indiatimes.com/news/international/us/crypto-market-dips-below-4-trillion-today-why-crypto-down-today-october-14-btc-eth-bnb-sol-ada-all-in-red-9-of-the-top-10-coins-losing-value-will-fed-rate-cut-revive-the-market-heres-crypto-market-recovery-prediction/articleshow/124552676.cms?from=mdr",
-            "https://www.bbc.com/new",
-            "https://www.foxbusiness.com/markets/crypto-bloodbath-wipes-out-billions-signs-stabilization-emerge-says-expert"
+            "https://www.nasdaq.com/",
+            "https://www.reuters.com/markets/econ-world/",
+            "https://www.foxbusiness.com"
         ]
 
     def start_requests(self):
@@ -136,23 +149,14 @@ class KeywordSpider(BaseSpider):
             return None
 
 if __name__ == "__main__":
-    spider = KeywordSpider(keyword="trade")
+    spider = KeywordSpider(keyword="Trump")
     spider.run()
 
-
-# -----------------------------
-# Test helper (requested to be in this file)
-# Note: pytest collects tests from files named `test_*.py`; a proper test file
-# is also created under `tests/` for automated runs.
 def test_add_and_get():
-    """Simple test for core.scheduler.Scheduler as requested.
-
-    This lives here per your request but there's also a formal test under
-    `tests/test_scheduler.py` so `pytest` will discover it automatically.
-    """
     from core.scheduler import Scheduler
 
     s = Scheduler()
+    s.add_url("https://a")
     s.add_url("https://a")
     s.add_url("https://a")
     assert s.size() == 1
