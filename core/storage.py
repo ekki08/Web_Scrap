@@ -11,7 +11,7 @@ class Storage:
         self.base_dir = base_dir
         os.makedirs(self.base_dir, exist_ok=True)
     
-    def _timestamp_path(self, filename):
+    def _timestamped_path(self, filename):
         data = datetime.now().strftime("%Y-%m-%d")
         folder = os.path.join(self.base_dir, data)
         os.makedirs(folder, exist_ok = True)

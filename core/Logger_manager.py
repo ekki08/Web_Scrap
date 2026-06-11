@@ -18,7 +18,8 @@ class LoggerManager:
             handlers=[
                 logging.FileHandler(log_path, encoding="utf-8"),
                 logging.StreamHandler()  # also print to console
-            ]
+            ],
+            force=True,  # re-apply config so each LoggerManager gets its own log file
         )
 
         self.logger = logging.getLogger(__name__)

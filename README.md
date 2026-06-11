@@ -42,7 +42,7 @@ Note: `spiders/example_spiders.py` performs a sys.path fix so imports still work
 - `spiders/` - spider implementations (e.g., `example_spiders.py`).
 - `wb_storage/` - local output (ignored by git by default).
 - `logs/` - runtime logs (ignored by git by default).
-- `test_scheduler.py` - quick test for the scheduler.
+- `tests/test_scheduler.py` - quick test for the scheduler (run with `pytest`).
 
 ## Notes and troubleshooting
 
