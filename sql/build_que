@@ -1,0 +1,30 @@
+--CREATE TABLE IF NOT EXISTS keyword_mentions (
+--    id            BIGSERIAL PRIMARY KEY,
+--    scraped_at    TIMESTAMP   NOT NULL,
+--    scrape_date   DATE        NOT NULL,
+--    url           TEXT        NOT NULL,
+--    domain        TEXT        NOT NULL,
+--    title         TEXT,
+--    keyword       TEXT        NOT NULL,
+--    mention_count INTEGER     NOT NULL,
+--    paragraphs    JSONB       NOT NULL DEFAULT '[]'::jsonb,
+--    CONSTRAINT uq_keyword_mentions_url_keyword_day UNIQUE (url, keyword, scrape_date)
+--);
+
+
+select * from keyword_mentions;
+
+CREATE INDEX IF NOT EXISTS idx_keyword_mentions_keyword_date ON keyword_mentions (keyword, scrape_date);
+CREATE INDEX IF NOT EXISTS idx_keyword_mentions_domain ON keyword_mentions (domain);
+
+SELECT scraped_at, domain, title, keyword, mention_count, url
+FROM keyword_mentions
+ORDER BY scraped_at DESC
+LIMIT 20;
+
+SELECT scrape_date, keyword,
+       COUNT(*)           AS pages,
+       SUM(mention_count) AS mentions
+FROM keyword_mentions
+GROUP BY scrape_date, keyword
+ORDER BY scrape_date, keyword;

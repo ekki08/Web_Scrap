@@ -1,0 +1,13 @@
+{
+  "keywords": ["Brent Crude", "interest rate", "inflation"],
+  "start_urls": [
+    "https://www.foxbusiness.com/",
+    "https://www.nasdaq.com/",
+    "https://www.cnbc.com/",
+    "https://www.reuters.com/",
+    "https://www.bloomberg.com/",
+    "https://www.wsj.com/"
+  ],
+  "max_pages": 50,
+  "delay": 1.0
+}

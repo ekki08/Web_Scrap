@@ -2,28 +2,36 @@ import logging
 import os
 from datetime import datetime
 
+from core import PROJECT_ROOT
+
+
 class LoggerManager:
-    def __init__(self, base_dir="logs", log_level=logging.INFO):
-        self.base_dir = base_dir
+    """Logger that writes to the console and to a timestamped file in logs/."""
+
+    def __init__(self, name="web_scrap", base_dir=None, log_level=logging.INFO):
+        self.base_dir = base_dir or os.path.join(PROJECT_ROOT, "logs")
         os.makedirs(self.base_dir, exist_ok=True)
 
-        # Generate a timestamped log file name
         log_filename = datetime.now().strftime("%Y-%m-%d_%H-%M-%S.log")
-        log_path = os.path.join(self.base_dir, log_filename)
+        self.log_path = os.path.join(self.base_dir, log_filename)
 
-        # Configure Python logging
-        logging.basicConfig(
-            level=log_level,
-            format="%(asctime)s | %(levelname)s | %(message)s",
-            handlers=[
-                logging.FileHandler(log_path, encoding="utf-8"),
-                logging.StreamHandler()  # also print to console
-            ],
-            force=True,  # re-apply config so each LoggerManager gets its own log file
-        )
+        # A named logger (instead of reconfiguring the root logger) so several
+        # spiders/tests can each have their own handlers without clashing.
+        self.logger = logging.getLogger(name)
+        self.logger.setLevel(log_level)
+        self.logger.propagate = False
+        for handler in list(self.logger.handlers):
+            handler.close()
+            self.logger.removeHandler(handler)
 
-        self.logger = logging.getLogger(__name__)
-        self.logger.info(f"📘 Logger initialized → {log_path}")
+        formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
+        file_handler = logging.FileHandler(self.log_path, encoding="utf-8")
+        stream_handler = logging.StreamHandler()
+        for handler in (file_handler, stream_handler):
+            handler.setFormatter(formatter)
+            self.logger.addHandler(handler)
+
+        self.logger.info(f"Logger initialized -> {self.log_path}")
 
     def info(self, msg):
         self.logger.info(msg)
@@ -36,3 +44,9 @@ class LoggerManager:
 
     def debug(self, msg):
         self.logger.debug(msg)
+
+    def close(self):
+        """Release file handles (useful in tests and on Windows)."""
+        for handler in list(self.logger.handlers):
+            handler.close()
+            self.logger.removeHandler(handler)

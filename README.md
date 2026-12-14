@@ -1,53 +1,146 @@
-# Web Scraping Project
+# Web Scraping Project — Keyword News Crawler
 
-A small Python web-scraping framework with lightweight spiders, a simple scheduler, storage, and logging utilities.
+A small, modular Python crawler that walks news/finance websites and records
+every page that mentions a keyword (for example *"Trump"*, *"interest rate"*),
+together with the matching paragraphs.
 
 ## Features
 
-- Base spider (`BaseSpider`) and example spider (`KeywordSpider`) that search pages for keywords.
-- Centralized logger in `core/Logger_manager.py`.
-- Simple local storage under `wb_storage/` for JSON/CSV outputs.
-- Minimal scheduler and request utilities in `core/`.
+- **Same-site breadth-first crawl** from one or more start URLs, with a
+  `max_pages` limit. `www.` and non-`www.` count as the same site.
+- **Polite by default**: checks `robots.txt`, uses an honest User-Agent and
+  waits a configurable delay between requests.
+- **Retries that make sense**: network errors and 429/5xx responses are retried
+  with backoff; other 4xx errors (401, 403, 404) are not retried, since a
+  retry would get the same error.
+- **Whole-word keyword matching** on the visible page text only
+  (`trump` does not match `trumpet`; `<script>`/`<style>` are ignored).
+- **Daily de-duplication**: URLs scraped today are skipped on later runs the
+  same day, and links on skipped pages are not followed. If you change your
+  keywords and run again the same day, use `--recrawl`, otherwise pages already
+  fetched today are not checked for the new keywords.
+- **Output** to `wb_storage/<YYYY-MM-DD>/` as CSV and JSON, plus a run log in
+  `logs/`, always relative to the project root.
+- **Offline test suite** (pytest) using fake HTTP sessions, so tests never hit
+  the network.
 
 ## Quick start (Windows PowerShell)
-
-1. Create and activate a virtual environment (recommended):
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-2. Install dependencies (requests, beautifulsoup4):
-
-```powershell
 pip install -r requirements.txt
 ```
 
-3. Run the example spider (from project root):
+Choose what to look for by editing **`keywords.json`** (no code changes needed):
 
-```powershell
-# Run as a module (recommended)
-python -m spiders.example_spiders
-
-# Or run the top-level example script
-python example_spiders.py
+```json
+{
+  "keywords": ["Trump", "interest rate", "inflation"],
+  "start_urls": ["https://www.foxbusiness.com/", "https://www.nasdaq.com/"],
+  "max_pages": 50,
+  "delay": 1.0
+}
 ```
 
-Note: `spiders/example_spiders.py` performs a sys.path fix so imports still work when running the file directly, but running as a module is cleaner for package-style imports.
+All keywords are checked during **one crawl**, so each page is fetched only once
+however many keywords you track. Then run from the project root:
+
+```powershell
+# Use keywords.json
+python -m spiders.example_spiders
+
+# Save to PostgreSQL as well
+python -m spiders.example_spiders --db
+
+# One-off override without editing the file
+python -m spiders.example_spiders --keyword "gold price" oil --max-pages 30
+
+# All options
+python -m spiders.example_spiders --help
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--config` | `keywords.json` | config file to use |
+| `--keyword` | from config | one or more keywords (overrides the config) |
+| `--urls` | from config | start URLs; crawling stays on these sites |
+| `--max-pages` | from config (50) | maximum pages fetched per run |
+| `--delay` | from config (1.0) | seconds between requests |
+| `--no-follow` | off | fetch only the start URLs |
+| `--recrawl` | off | re-fetch pages already scraped today |
+| `--debug` | off | print each item as it is found |
+| `--db` | off | also save results to PostgreSQL (settings from `.env`) |
+
+## Output
+
+Each page + keyword match becomes one record (a page mentioning two keywords gives two records):
+
+| Field | Description |
+|---|---|
+| `scraped_at` | timestamp of the fetch |
+| `url`, `domain`, `title` | where the match was found |
+| `keyword`, `count` | keyword and number of whole-word hits on the page |
+| `paragraphs` | up to 5 paragraphs containing the keyword (joined with ` \| ` in CSV) |
+
+At the end of each run the log shows a summary: pages fetched, items found,
+failures, pages blocked by `robots.txt`, pages skipped because they were
+already scraped today, and invalid start URLs.
+
+## Saving to PostgreSQL
+
+1. Create a database (for example `web_scrap`).
+2. Copy `.env.example` to `.env` and put in your connection details.
+   `.env` is git-ignored, so your password stays on your machine.
+3. Run with `--db`:
+
+```powershell
+python -m spiders.example_spiders --db
+```
+
+On the first run the table `keyword_mentions` is created automatically
+(see `sql/schema.sql`). There is one row per **url + keyword + day**:
+scraping the same page again on the same day updates that row instead of
+adding a duplicate. CSV/JSON files are still written, and if the database
+save fails the files are kept and the error is logged.
+
+`sql/example_queries.sql` has ready-to-use queries: the latest rows, the daily
+trend per keyword, the top sites, and the matching paragraphs unpacked from JSONB.
 
 ## Project layout
 
-- `core/` - core modules like `Logger_manager.py`, `scheduler.py`, `request_manager.py`, `storage.py`.
-- `spiders/` - spider implementations (e.g., `example_spiders.py`).
-- `wb_storage/` - local output (ignored by git by default).
-- `logs/` - runtime logs (ignored by git by default).
-- `tests/test_scheduler.py` - quick test for the scheduler (run with `pytest`).
+```
+keywords.json         what to look for: keywords, start URLs, limits
+.env.example          template for your PostgreSQL connection (copy to .env)
+core/
+  config.py           reads keywords.json
+  Logger_manager.py   console + file logging
+  request_manager.py  HTTP session, delay, retries, robots.txt, proxy rotation
+  parser.py           HTML parsing, link extraction, keyword matching, URL validation
+  scheduler.py        FIFO URL queue that never repeats a URL
+  storage.py          dated CSV/JSON output and daily scraped-URL history
+  db_storage.py       PostgreSQL table creation and upsert of results
+sql/                  schema and example analysis queries
+spiders/
+  example_spiders.py  BaseSpider (crawl loop) and KeywordSpider, plus the CLI
+tests/                offline pytest suite
+```
 
-## Notes and troubleshooting
+To build a new spider, subclass `BaseSpider` and implement
+`parse(html, url)`, returning `None`, one dict, or a list of dicts.
 
-- If you see `ModuleNotFoundError: No module named 'Logger_manager'`, run spiders as a module from the project root (see commands above) or ensure Python's `sys.path` includes the project root. The code already tries to handle both cases.
-- If a spider's `parse()` returns `None` or a single dict, the framework normalizes results so `BaseSpider` collects them consistently.
-- Consider renaming `Logger_manager.py` to `logger_manager.py` to follow PEP8 module naming.
+## Tests
 
+```powershell
+pip install pytest
+python -m pytest -q
+```
 
+## Notes
+
+- Some sites block automated clients or sit behind a paywall (for example Reuters
+  returns HTTP 401). The crawler logs these and moves on rather than trying to get
+  around them, so prefer sites that allow crawling in `start_urls`.
+- Matching is a whole-word phrase match, so `Brent Crude Oil` will not match
+  "Brent crude". Add each wording you care about as its own keyword.
+- `logs/` and `wb_storage/` are git-ignored.

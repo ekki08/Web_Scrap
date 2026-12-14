@@ -1,40 +1,29 @@
 from collections import deque
 import logging
 
+
 class Scheduler:
+    """FIFO URL queue that never hands out the same URL twice."""
+
     def __init__(self):
-        # Using deque for fast pops from both ends
         self.queue = deque()
-        self.seen = set()  # keep track of visited URLs
+        self.seen = set()
 
     def add_url(self, url):
-        """
-        Add a new URL to the queue if not already seen
-        """
-        if url not in self.seen:
-            self.queue.append(url)
-            self.seen.add(url)
-            logging.info(f"Added URL: {url}")
-        else:
+        """Queue `url` if it has not been seen. Returns True when it was added."""
+        if url in self.seen:
             logging.debug(f"Skipped duplicate URL: {url}")
+            return False
+        self.queue.append(url)
+        self.seen.add(url)
+        logging.debug(f"Added URL: {url}")
+        return True
 
     def get_next_url(self):
-        """
-        Get the next URL from the queue (FIFO)
-        """
-        if self.queue:
-            return self.queue.popleft()
-        return None
+        return self.queue.popleft() if self.queue else None
 
     def has_pending(self):
-        """
-        Check if there are still URLs to scrape
-        """
         return len(self.queue) > 0
 
     def size(self):
-        """
-        Get current size of the queue
-        """
         return len(self.queue)
-    

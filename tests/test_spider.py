@@ -1,0 +1,80 @@
+import json
+import os
+
+from core.Logger_manager import LoggerManager
+from core.storage import Storage
+from spiders.example_spiders import KeywordSpider
+from tests.fakes import FakeRequestManager
+
+PAGES = {
+    "https://news.com/": '<p>Home</p><a href="/a">a</a><a href="/b">b</a>'
+                         '<a href="/private">p</a><a href="https://elsewhere.com/">x</a>',
+    "https://news.com/a": "<title>A</title><p>Gold prices rose today.</p>",
+    "https://news.com/b": "<p>Nothing relevant.</p>",
+    "https://news.com/private": "<p>gold</p>",
+}
+
+
+def make_spider(tmp_path, rm):
+    logger = LoggerManager(name="test_spider", base_dir=str(tmp_path / "logs"))
+    storage = Storage(base_dir=str(tmp_path / "out"), day="2026-01-01")
+    spider = KeywordSpider("gold", urls=["https://news.com/", "bad url"],
+                           logger=logger, storage=storage, request_manager=rm)
+    return spider, logger, storage
+
+
+def test_crawl_collects_matches_and_respects_rules(tmp_path):
+    rm = FakeRequestManager(PAGES, blocked={"https://news.com/private"})
+    spider, logger, storage = make_spider(tmp_path, rm)
+    data = spider.run(max_pages=10)
+    logger.close()
+
+    assert rm.fetched == ["https://news.com/", "https://news.com/a", "https://news.com/b"]
+    assert [d["url"] for d in data] == ["https://news.com/a"]
+    assert data[0]["title"] == "A" and data[0]["count"] == 1
+    assert spider.stats["blocked_robots"] == 1
+    assert spider.stats["invalid"] == 1
+    saved = [f for f in os.listdir(storage.today_dir) if f.endswith(".json") and not f.startswith("_")]
+    with open(os.path.join(storage.today_dir, saved[0]), encoding="utf-8") as f:
+        assert json.load(f)[0]["url"] == "https://news.com/a"
+
+
+def test_second_run_same_day_skips_scraped_pages(tmp_path):
+    spider, logger, _ = make_spider(tmp_path, FakeRequestManager(PAGES))
+    spider.run(max_pages=10)
+    logger.close()
+
+    rm2 = FakeRequestManager(PAGES)
+    spider2, logger2, _ = make_spider(tmp_path, rm2)
+    spider2.run(max_pages=10)
+    logger2.close()
+    assert rm2.fetched == []
+    assert spider2.stats["skipped_today"] == 1
+
+
+def test_max_pages_limit(tmp_path):
+    rm = FakeRequestManager(PAGES)
+    spider, logger, _ = make_spider(tmp_path, rm)
+    spider.run(max_pages=2)
+    logger.close()
+    assert len(rm.fetched) == 2
+
+
+def test_multiple_keywords_one_crawl(tmp_path):
+    pages = {
+        "https://news.com/": '<a href="/a">a</a><a href="/b">b</a>',
+        "https://news.com/a": "<title>A</title><p>Gold and oil rallied.</p>",
+        "https://news.com/b": "<p>Only oil here.</p>",
+    }
+    rm = FakeRequestManager(pages)
+    logger = LoggerManager(name="test_multi", base_dir=str(tmp_path / "logs"))
+    spider = KeywordSpider(["gold", "OIL", "gold"], urls=["https://news.com/"], logger=logger,
+                           storage=Storage(base_dir=str(tmp_path / "out"), day="2026-01-01"),
+                           request_manager=rm)
+    data = spider.run(max_pages=10)
+    logger.close()
+
+    assert spider.keywords == ["gold", "OIL"]            # duplicate removed
+    assert len(rm.fetched) == 3                          # each page fetched once
+    assert sorted((d["url"], d["keyword"]) for d in data) == [
+        ("https://news.com/a", "OIL"), ("https://news.com/a", "gold"), ("https://news.com/b", "OIL")]
