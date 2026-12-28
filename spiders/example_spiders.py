@@ -46,6 +46,10 @@ class BaseSpider:
         """Return the list of URLs to start from."""
         return self.start_urls
 
+    def tracked_keywords(self):
+        """Keywords a page is checked for; used to decide if a page is already done today."""
+        return []
+
     def parse(self, html, url):
         """Must be overridden: return None, one dict, or an iterable of dicts."""
         raise NotImplementedError
@@ -101,15 +105,22 @@ class BaseSpider:
         for url in start_urls:
             scheduler.add_url(url)
 
-        already_today = set() if recrawl_today else self.storage.load_scraped()
-        if already_today:
-            self.logger.info(f"{len(already_today)} URL(s) already scraped today will be skipped.")
+        tracked = self.tracked_keywords()
+        history = self.storage.load_history()
+        if history and not recrawl_today:
+            self.logger.info(f"{len(history)} URL(s) already checked today; they are skipped "
+                             f"unless a tracked keyword is new.")
 
         while scheduler.has_pending() and stats["fetched"] < max_pages:
             url = scheduler.get_next_url()
 
-            if url in already_today:
+            if not recrawl_today and self.storage.is_done(url, tracked):
                 stats["skipped_today"] += 1
+                # Don't fetch it again, but keep crawling from the links found earlier.
+                if follow_links:
+                    for link in self.storage.links_for(url):
+                        if normalize_domain(urlparse(link).netloc) in self.allowed_domains:
+                            scheduler.add_url(link)
                 continue
             if not self.requests.can_fetch(url):
                 stats["blocked_robots"] += 1
@@ -126,14 +137,14 @@ class BaseSpider:
             items = self._as_list(self.parse(response.text, url))
             self.data.extend(items)
             stats["items"] += len(items)
-            self.storage.mark_scraped(url)
-            already_today.add(url)
+            links = (self.parser.extract_links(response.text, url, self.allowed_domains)
+                     if follow_links else [])
+            self.storage.mark_scraped(url, tracked, links if follow_links else None)
             if debug:
                 for item in items:
                     print(item)
 
             if follow_links:
-                links = self.parser.extract_links(response.text, url, self.allowed_domains)
                 added = sum(scheduler.add_url(link) for link in links)
                 self.logger.info(f"{len(items)} item(s), {added} new link(s) queued from {url}")
 
@@ -165,6 +176,9 @@ class KeywordSpider(BaseSpider):
         safe_name = "".join(c if c.isalnum() else "_" for c in label).strip("_") or "keyword"
         super().__init__(f"{safe_name}_spider", **kwargs)
         self.start_urls = list(urls) if urls else list(DEFAULT_START_URLS)
+
+    def tracked_keywords(self):
+        return self.keywords
 
     def parse(self, html, url):
         """Return one item per keyword found on the page (None when none are found)."""

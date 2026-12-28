@@ -48,8 +48,36 @@ def test_second_run_same_day_skips_scraped_pages(tmp_path):
     spider2, logger2, _ = make_spider(tmp_path, rm2)
     spider2.run(max_pages=10)
     logger2.close()
-    assert rm2.fetched == []
-    assert spider2.stats["skipped_today"] == 1
+    assert rm2.fetched == []                       # nothing fetched twice
+    assert spider2.stats["skipped_today"] == 4     # start page + the 3 pages it linked to
+
+
+def test_new_keyword_rechecks_pages_without_recrawl_flag(tmp_path):
+    spider, logger, _ = make_spider(tmp_path, FakeRequestManager(PAGES))
+    spider.run(max_pages=10)
+    logger.close()
+
+    rm2 = FakeRequestManager(PAGES)
+    logger2 = LoggerManager(name="test_new_kw", base_dir=str(tmp_path / "logs"))
+    spider2 = KeywordSpider(["gold", "relevant"], urls=["https://news.com/"], logger=logger2,
+                            storage=Storage(base_dir=str(tmp_path / "out"), day="2026-01-01"),
+                            request_manager=rm2)
+    data = spider2.run(max_pages=10)
+    logger2.close()
+    assert len(rm2.fetched) == 4                   # every page re-checked for the new keyword
+    assert {d["keyword"] for d in data} == {"gold", "relevant"}
+
+
+def test_repeat_run_continues_to_new_pages(tmp_path):
+    spider, logger, _ = make_spider(tmp_path, FakeRequestManager(PAGES))
+    spider.run(max_pages=2)                        # only "/" and "/a"
+    logger.close()
+
+    rm2 = FakeRequestManager(PAGES)
+    spider2, logger2, _ = make_spider(tmp_path, rm2)
+    spider2.run(max_pages=10)
+    logger2.close()
+    assert rm2.fetched == ["https://news.com/b", "https://news.com/private"]
 
 
 def test_max_pages_limit(tmp_path):

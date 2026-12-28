@@ -15,10 +15,11 @@ together with the matching paragraphs.
   retry would get the same error.
 - **Whole-word keyword matching** on the visible page text only
   (`trump` does not match `trumpet`; `<script>`/`<style>` are ignored).
-- **Daily de-duplication**: URLs scraped today are skipped on later runs the
-  same day, and links on skipped pages are not followed. If you change your
-  keywords and run again the same day, use `--recrawl`, otherwise pages already
-  fetched today are not checked for the new keywords.
+- **Daily de-duplication**: each page is remembered together with the keywords it
+  was checked for. Running again the same day skips pages already checked for all
+  of your keywords (and keeps crawling from the links found on them, so every run
+  reaches new pages). If you add or change a keyword, pages are re-checked
+  automatically. Use `--recrawl` to ignore the history completely.
 - **Output** to `wb_storage/<YYYY-MM-DD>/` as CSV and JSON, plus a run log in
   `logs/`, always relative to the project root.
 - **Offline test suite** (pytest) using fake HTTP sessions, so tests never hit
