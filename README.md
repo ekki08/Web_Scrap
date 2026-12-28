@@ -75,7 +75,12 @@ python -m spiders.keyword_spider --help
 
 ## Output
 
-Each page + keyword match becomes one record (a page mentioning two keywords gives two records):
+Each keyword with at least one match gets its own CSV and JSON file, named
+`<keyword>_<HHMMSS>` after the time the run finished, for example
+`trump_101430.csv` and `interest_rate_101430.csv`.
+
+Each page + keyword match becomes one record (a page mentioning two keywords gives
+one record in each keyword's file):
 
 | Field | Description |
 |---|---|

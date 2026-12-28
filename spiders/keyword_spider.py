@@ -28,6 +28,12 @@ DEFAULT_START_URLS = [
 ]
 
 
+def file_label(text):
+    """Turn a keyword into a short, safe file name part: 'Interest Rate' -> 'interest_rate'."""
+    cleaned = "".join(c if c.isalnum() else " " for c in text.lower())
+    return "_".join(cleaned.split()) or "keyword"
+
+
 class BaseSpider:
     def __init__(self, name, delay=1.0, logger=None, storage=None, request_manager=None,
                  db=None):
@@ -63,13 +69,22 @@ class BaseSpider:
         return list(parsed)
 
     def save_data(self):
+        """Write one CSV and one JSON per keyword, e.g. trump_101430.csv; return their paths.
+
+        Items without a "keyword" field are saved under the spider's name.
+        """
         if not self.data:
             self.logger.warning("No data to save.")
             return None
         stamp = datetime.now().strftime("%H%M%S")
-        csv_path = self.storage.save_csv(f"{self.name}_{stamp}.csv", self.data)
-        json_path = self.storage.save_json(f"{self.name}_{stamp}.json", self.data)
-        self.logger.info(f"Data saved to: {csv_path}, {json_path}")
+        groups = {}
+        for item in self.data:
+            groups.setdefault(file_label(item.get("keyword") or self.name), []).append(item)
+        paths = []
+        for label, items in groups.items():
+            paths.append(self.storage.save_csv(f"{label}_{stamp}.csv", items))
+            paths.append(self.storage.save_json(f"{label}_{stamp}.json", items))
+        self.logger.info(f"Data saved to: {', '.join(paths)}")
         if self.db is not None:
             # Files are already written, so a database problem never loses the run.
             try:
@@ -77,7 +92,7 @@ class BaseSpider:
                 self.logger.info(f"Saved {rows} row(s) to PostgreSQL.")
             except Exception as e:
                 self.logger.error(f"PostgreSQL save failed (CSV/JSON still saved): {e}")
-        return csv_path, json_path
+        return paths
 
     def run(self, max_pages=50, follow_links=True, recrawl_today=False, debug=False):
         """Crawl breadth-first, staying on the start URLs' websites.
@@ -173,8 +188,7 @@ class KeywordSpider(BaseSpider):
         if not self.keywords:
             raise ValueError("KeywordSpider needs at least one keyword.")
         label = self.keywords[0] if len(self.keywords) == 1 else f"{len(self.keywords)}_keywords"
-        safe_name = "".join(c if c.isalnum() else "_" for c in label).strip("_") or "keyword"
-        super().__init__(f"{safe_name}_spider", **kwargs)
+        super().__init__(file_label(label), **kwargs)
         self.start_urls = list(urls) if urls else list(DEFAULT_START_URLS)
 
     def tracked_keywords(self):
