@@ -22,8 +22,8 @@ together with the matching paragraphs.
   of your keywords (and keeps crawling from the links found on them, so every run
   reaches new pages). If you add or change a keyword, pages are re-checked
   automatically. Use `--recrawl` to ignore the history completely.
-- **One result file per keyword**, as CSV and JSON in `wb_storage/<YYYY-MM-DD>/`,
-  plus a run log in `logs/`, always relative to the project root.
+- **One CSV file per run** in `wb_storage/<YYYY-MM-DD>/`, with optional JSON copies
+  (`--json`) or one file per keyword (`--split`), plus a run log in `logs/`.
 - **Optional PostgreSQL storage** with one row per URL, keyword and day, ready for
   SQL analysis or a dashboard.
 - **Offline test suite** (pytest) using fake HTTP sessions, so tests never hit
@@ -76,30 +76,31 @@ python -m spiders.keyword_spider --help
 | `--recrawl` | off | ignore today's history and check every page again |
 | `--debug` | off | print each item as it is found |
 | `--db` | off | also save results to PostgreSQL (settings from `.env`) |
+| `--json` | off | also save a JSON copy of each CSV file |
+| `--split` | off | save one file per keyword instead of one file per run |
 
 ## Output
 
-Each keyword with at least one match gets its own CSV and JSON file, named
-`<keyword>_<HHMMSS>` after the time the run finished, for example
-`trump_101430.csv` and `interest_rate_101430.csv`:
+Each run saves **one CSV file** with every match, named after the time the run
+finished. The `keyword` column tells the matches apart, so you can filter one file
+instead of opening many small ones.
 
-```
-wb_storage/
-  2026-12-28/
-    trump_101430.csv
-    trump_101430.json
-    interest_rate_101430.csv
-    interest_rate_101430.json
-    _scraped_urls.json      pages checked today, their keywords and links
-```
+| Run | File |
+|---|---|
+| one keyword | `trump_101430.csv` |
+| several keywords | `mentions_101430.csv` |
+| several keywords with `--split` | `trump_101430.csv`, `interest_rate_101430.csv`, ... |
 
-A keyword with no matches gets no file. When you add a keyword and run again the
-same day, re-checked pages are matched against all of your keywords, so the new
-files can repeat matches from an earlier run. PostgreSQL updates the existing row
-instead of adding a duplicate.
+Files go to `wb_storage/<YYYY-MM-DD>/`. Add `--json` for a JSON copy of each CSV.
+A run with no matches writes no file. The same folder holds `_scraped_urls.json`,
+the history of pages checked that day.
+
+When you add a keyword and run again the same day, re-checked pages are matched
+against all of your keywords, so the new file can repeat matches from an earlier
+run. PostgreSQL updates the existing row instead of adding a duplicate.
 
 Each page + keyword match becomes one record (a page mentioning two keywords gives
-one record in each keyword's file):
+two records):
 
 | Field | Description |
 |---|---|
@@ -126,8 +127,8 @@ python -m spiders.keyword_spider --db
 On the first run the table `keyword_mentions` is created automatically
 (see `sql/schema.sql`). There is one row per **url + keyword + day**:
 scraping the same page again on the same day updates that row instead of
-adding a duplicate. CSV/JSON files are still written, and if the database
-save fails the files are kept and the error is logged.
+adding a duplicate. The CSV file is still written, and if the database
+save fails the file is kept and the error is logged.
 
 `sql/example_queries.sql` has ready-to-use queries: the latest rows, the daily
 trend per keyword, the top sites, and the matching paragraphs unpacked from JSONB.
@@ -144,7 +145,7 @@ core/
   request_manager.py  HTTP session, delay, retries, robots.txt, proxy rotation
   parser.py           HTML parsing, link extraction, keyword matching, URL validation
   scheduler.py        FIFO URL queue that never repeats a URL
-  storage.py          dated CSV/JSON output and daily history (keywords and links per page)
+  storage.py          dated CSV (and optional JSON) output and daily history (keywords and links per page)
   db_storage.py       PostgreSQL table creation and upsert of results
 sql/                  schema and example analysis queries
 spiders/
@@ -155,7 +156,7 @@ tests/                offline pytest suite
 To build a new spider, subclass `BaseSpider` and implement
 `parse(html, url)`, returning `None`, one dict, or a list of dicts. If it searches
 for keywords, also override `tracked_keywords()` so that pages are re-checked when
-the keywords change. Items without a `keyword` field are saved under the spider's name.
+the keywords change. The result file is named after the spider.
 
 ## Tests
 

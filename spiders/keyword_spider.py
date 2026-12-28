@@ -36,8 +36,10 @@ def file_label(text):
 
 class BaseSpider:
     def __init__(self, name, delay=1.0, logger=None, storage=None, request_manager=None,
-                 db=None):
+                 db=None, save_json=False, split_files=False):
         self.name = name
+        self.save_json = save_json      # also write a JSON copy of each CSV
+        self.split_files = split_files  # one file per keyword instead of one per run
         self.db = db  # optional PostgresStorage; when set, items are also saved to PostgreSQL
         self.logger = logger or LoggerManager(name=name)
         self.storage = storage or Storage()
@@ -69,9 +71,10 @@ class BaseSpider:
         return list(parsed)
 
     def save_data(self):
-        """Write one CSV and one JSON per keyword, e.g. trump_101430.csv; return their paths.
+        """Write this run's items to one CSV named after the spider; return the paths written.
 
-        Items without a "keyword" field are saved under the spider's name.
+        With `split_files` there is one file per keyword instead, and with `save_json`
+        every CSV also gets a JSON copy.
         """
         if not self.data:
             self.logger.warning("No data to save.")
@@ -79,11 +82,13 @@ class BaseSpider:
         stamp = datetime.now().strftime("%H%M%S")
         groups = {}
         for item in self.data:
-            groups.setdefault(file_label(item.get("keyword") or self.name), []).append(item)
+            label = item.get("keyword") if self.split_files else None
+            groups.setdefault(file_label(label or self.name), []).append(item)
         paths = []
         for label, items in groups.items():
             paths.append(self.storage.save_csv(f"{label}_{stamp}.csv", items))
-            paths.append(self.storage.save_json(f"{label}_{stamp}.json", items))
+            if self.save_json:
+                paths.append(self.storage.save_json(f"{label}_{stamp}.json", items))
         self.logger.info(f"Data saved to: {', '.join(paths)}")
         if self.db is not None:
             # Files are already written, so a database problem never loses the run.
@@ -91,7 +96,7 @@ class BaseSpider:
                 rows = self.db.save_items(self.data)
                 self.logger.info(f"Saved {rows} row(s) to PostgreSQL.")
             except Exception as e:
-                self.logger.error(f"PostgreSQL save failed (CSV/JSON still saved): {e}")
+                self.logger.error(f"PostgreSQL save failed (files still saved): {e}")
         return paths
 
     def run(self, max_pages=50, follow_links=True, recrawl_today=False, debug=False):
@@ -187,7 +192,8 @@ class KeywordSpider(BaseSpider):
         self.keywords = clean_keywords(keywords)
         if not self.keywords:
             raise ValueError("KeywordSpider needs at least one keyword.")
-        label = self.keywords[0] if len(self.keywords) == 1 else f"{len(self.keywords)}_keywords"
+        # Names the result file: trump_101430.csv for one keyword, mentions_101430.csv for several.
+        label = self.keywords[0] if len(self.keywords) == 1 else "mentions"
         super().__init__(file_label(label), **kwargs)
         self.start_urls = list(urls) if urls else list(DEFAULT_START_URLS)
 
@@ -231,6 +237,9 @@ def main(argv=None):
     ap.add_argument("--debug", action="store_true", help="print each item as it is found")
     ap.add_argument("--db", action="store_true",
                     help="also save results to PostgreSQL (settings from .env)")
+    ap.add_argument("--json", action="store_true", help="also save a JSON copy of each CSV file")
+    ap.add_argument("--split", action="store_true",
+                    help="save one file per keyword instead of one file per run")
     args = ap.parse_args(argv)
 
     try:
@@ -255,7 +264,8 @@ def main(argv=None):
         db = PostgresStorage()
         db.ensure_schema()  # fail fast on bad credentials, before crawling
 
-    spider = KeywordSpider(keywords=keywords, urls=urls, delay=delay, db=db)
+    spider = KeywordSpider(keywords=keywords, urls=urls, delay=delay, db=db,
+                           save_json=args.json, split_files=args.split)
     spider.logger.info(f"Tracking {len(spider.keywords)} keyword(s): {', '.join(spider.keywords)}")
     try:
         spider.run(max_pages=max_pages, follow_links=not args.no_follow,

@@ -1,3 +1,4 @@
+import csv
 import json
 import os
 import re
@@ -35,9 +36,9 @@ def test_crawl_collects_matches_and_respects_rules(tmp_path):
     assert data[0]["title"] == "A" and data[0]["count"] == 1
     assert spider.stats["blocked_robots"] == 1
     assert spider.stats["invalid"] == 1
-    saved = [f for f in os.listdir(storage.today_dir) if f.endswith(".json") and not f.startswith("_")]
-    with open(os.path.join(storage.today_dir, saved[0]), encoding="utf-8") as f:
-        assert json.load(f)[0]["url"] == "https://news.com/a"
+    saved = [f for f in os.listdir(storage.today_dir) if f.endswith(".csv")]
+    with open(os.path.join(storage.today_dir, saved[0]), encoding="utf-8", newline="") as f:
+        assert next(csv.DictReader(f))["url"] == "https://news.com/a"
 
 
 def test_second_run_same_day_skips_scraped_pages(tmp_path):
@@ -116,19 +117,41 @@ def test_file_label():
     assert file_label("???") == "keyword"
 
 
-def test_each_keyword_gets_its_own_file(tmp_path):
+def saved_files(tmp_path, keywords, **options):
+    """Run a one-page crawl; return {file name without the time: keywords inside}."""
     pages = {"https://news.com/": "<p>Trump spoke about the interest rate.</p>"}
     logger = LoggerManager(name="test_files", base_dir=str(tmp_path / "logs"))
     storage = Storage(base_dir=str(tmp_path / "out"), day="2026-01-01")
-    spider = KeywordSpider(["Trump", "interest rate", "oil"], urls=["https://news.com/"],
-                           logger=logger, storage=storage, request_manager=FakeRequestManager(pages))
+    spider = KeywordSpider(keywords, urls=["https://news.com/"], logger=logger, storage=storage,
+                           request_manager=FakeRequestManager(pages), **options)
     spider.run()
     logger.close()
 
-    saved = [f for f in os.listdir(storage.today_dir) if not f.startswith("_")]
+    result = {}
+    for name in os.listdir(storage.today_dir):
+        if name.startswith("_"):
+            continue
+        with open(os.path.join(storage.today_dir, name), encoding="utf-8", newline="") as f:
+            rows = json.load(f) if name.endswith(".json") else list(csv.DictReader(f))
+        result[re.sub(r"_\d{6}\.", ".", name)] = [row["keyword"] for row in rows]
+    return result
+
+
+def test_one_keyword_names_the_file(tmp_path):
+    assert saved_files(tmp_path, "Trump") == {"trump.csv": ["Trump"]}
+
+
+def test_several_keywords_share_one_file(tmp_path):
+    assert saved_files(tmp_path, ["Trump", "interest rate", "oil"]) == {
+        "mentions.csv": ["Trump", "interest rate"]}
+
+
+def test_json_copy_is_optional(tmp_path):
+    assert saved_files(tmp_path, "Trump", save_json=True) == {
+        "trump.csv": ["Trump"], "trump.json": ["Trump"]}
+
+
+def test_split_gives_one_file_per_keyword(tmp_path):
     # "oil" was never found, so it has no file.
-    assert sorted(re.sub(r"_\d{6}\.", ".", f) for f in saved) == [
-        "interest_rate.csv", "interest_rate.json", "trump.csv", "trump.json"]
-    trump = next(f for f in saved if re.fullmatch(r"trump_\d{6}\.json", f))
-    with open(os.path.join(storage.today_dir, trump), encoding="utf-8") as f:
-        assert [item["keyword"] for item in json.load(f)] == ["Trump"]
+    assert saved_files(tmp_path, ["Trump", "interest rate", "oil"], split_files=True) == {
+        "trump.csv": ["Trump"], "interest_rate.csv": ["interest rate"]}
