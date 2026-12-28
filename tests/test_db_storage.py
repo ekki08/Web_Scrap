@@ -4,7 +4,7 @@ from datetime import date, datetime
 from core.db_storage import PostgresStorage, item_to_row
 from core.Logger_manager import LoggerManager
 from core.storage import Storage
-from spiders.example_spiders import KeywordSpider
+from spiders.keyword_spider import KeywordSpider
 from tests.fakes import FakeRequestManager
 
 ITEM = {"scraped_at": "2026-12-10T09:30:00", "url": "https://news.com/a", "domain": "news.com",

@@ -3,7 +3,7 @@ import os
 
 from core.Logger_manager import LoggerManager
 from core.storage import Storage
-from spiders.example_spiders import KeywordSpider
+from spiders.keyword_spider import KeywordSpider
 from tests.fakes import FakeRequestManager
 
 PAGES = {

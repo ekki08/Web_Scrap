@@ -1,8 +1,8 @@
 """Keyword spider: crawls news sites and records pages that mention your keywords.
 
 Edit keywords.json, then run from the project root:
-    python -m spiders.example_spiders
-    python -m spiders.example_spiders --keyword "interest rate" --max-pages 30
+    python -m spiders.keyword_spider
+    python -m spiders.keyword_spider --keyword "interest rate" --max-pages 30
 """
 import argparse
 import os

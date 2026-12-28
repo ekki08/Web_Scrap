@@ -49,16 +49,16 @@ however many keywords you track. Then run from the project root:
 
 ```powershell
 # Use keywords.json
-python -m spiders.example_spiders
+python -m spiders.keyword_spider
 
 # Save to PostgreSQL as well
-python -m spiders.example_spiders --db
+python -m spiders.keyword_spider --db
 
 # One-off override without editing the file
-python -m spiders.example_spiders --keyword "gold price" oil --max-pages 30
+python -m spiders.keyword_spider --keyword "gold price" oil --max-pages 30
 
 # All options
-python -m spiders.example_spiders --help
+python -m spiders.keyword_spider --help
 ```
 
 | Option | Default | Meaning |
@@ -96,7 +96,7 @@ already scraped today, and invalid start URLs.
 3. Run with `--db`:
 
 ```powershell
-python -m spiders.example_spiders --db
+python -m spiders.keyword_spider --db
 ```
 
 On the first run the table `keyword_mentions` is created automatically
@@ -123,7 +123,7 @@ core/
   db_storage.py       PostgreSQL table creation and upsert of results
 sql/                  schema and example analysis queries
 spiders/
-  example_spiders.py  BaseSpider (crawl loop) and KeywordSpider, plus the CLI
+  keyword_spider.py   BaseSpider (crawl loop) and KeywordSpider, plus the CLI
 tests/                offline pytest suite
 ```
 
