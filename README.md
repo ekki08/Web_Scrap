@@ -1,5 +1,7 @@
 # Web Scraping Project — Keyword News Crawler
 
+[![Tests](https://github.com/ekki08/Web_Scrap/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ekki08/Web_Scrap/actions/workflows/tests.yml)
+
 A small, modular Python crawler that walks news/finance websites and records
 every page that mentions a keyword (for example *"Trump"*, *"interest rate"*),
 together with the matching paragraphs.
@@ -133,6 +135,7 @@ trend per keyword, the top sites, and the matching paragraphs unpacked from JSON
 ## Project layout
 
 ```
+.github/workflows/    automatic tests on GitHub Actions
 keywords.json         what to look for: keywords, start URLs, limits
 .env.example          template for your PostgreSQL connection (copy to .env)
 core/
@@ -161,6 +164,9 @@ pytest is already in `requirements.txt`, so just run:
 ```powershell
 python -m pytest -q
 ```
+
+GitHub Actions runs the same tests on Python 3.11, 3.12 and 3.13 for every pull
+request and every push to `main` (see `.github/workflows/tests.yml`).
 
 ## Notes
 
