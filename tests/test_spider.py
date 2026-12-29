@@ -5,7 +5,7 @@ import re
 
 from core.Logger_manager import LoggerManager
 from core.storage import Storage
-from spiders.keyword_spider import KeywordSpider, file_label
+from spiders.keyword_spider import KeywordSpider, file_label, main
 from tests.fakes import FakeRequestManager
 
 PAGES = {
@@ -175,3 +175,35 @@ def test_page_limit_is_shared_between_sites(tmp_path):
     assert all(3 <= n["ok"] <= 5 for n in summary.values())
     assert summary["a.com"]["blocked"] == 1
     assert summary["b.com"]["matched"] == summary["b.com"]["ok"] - 1  # all but the homepage
+
+
+def test_topic_wordings_and_recheck_when_they_change(tmp_path):
+    pages = {"https://news.com/": "<p>The Federal Reserve met.</p>"}
+
+    def crawl(match):
+        rm = FakeRequestManager(pages)
+        logger = LoggerManager(name="test_topic", base_dir=str(tmp_path / "logs"))
+        spider = KeywordSpider([{"name": "Fed", "match": match}], urls=["https://news.com/"],
+                               logger=logger, request_manager=rm,
+                               storage=Storage(base_dir=str(tmp_path / "out"), day="2026-01-01"))
+        data = spider.run()
+        logger.close()
+        return [d["keyword"] for d in data], len(rm.fetched)
+
+    assert crawl(["Fed"]) == ([], 1)
+    assert crawl(["Fed"]) == ([], 0)                       # already checked today
+    assert crawl(["Fed", "Federal Reserve"]) == (["Fed"], 1)  # new wording -> checked again
+
+
+def test_keyword_option_uses_wordings_from_config(tmp_path, monkeypatch):
+    config = tmp_path / "k.json"
+    config.write_text(json.dumps({"keywords": [{"name": "Fed", "match": ["Federal Reserve"]}, "oil"]}))
+    used = {}
+    logger = LoggerManager(name="test_cli", base_dir=str(tmp_path / "logs"))
+    monkeypatch.setattr("spiders.keyword_spider.LoggerManager", lambda name: logger)
+    monkeypatch.setattr("spiders.keyword_spider.Storage", lambda: Storage(base_dir=str(tmp_path / "out")))
+    monkeypatch.setattr(KeywordSpider, "run", lambda self, **kw: used.update(self.topics))
+    main(["--config", str(config), "--keyword", "fed", "gold"])
+    logger.close()
+    assert used == {"Fed": {"match": ["Federal Reserve"], "case_sensitive": False},
+                    "gold": {"match": ["gold"], "case_sensitive": False}}

@@ -54,6 +54,7 @@ SELECT l.crawl_date, l.domain, l.keyword,
 FROM crawl_log l
 LEFT JOIN {TABLE} m
        ON m.url = l.url AND m.keyword = l.keyword AND m.scrape_date = l.crawl_date
+      AND m.scraped_at >= l.crawled_at  -- only matches found by the latest check
 WHERE l.status = 'ok'
 GROUP BY l.crawl_date, l.domain, l.keyword;
 """
@@ -78,7 +79,8 @@ INSERT INTO crawl_log (crawled_at, crawl_date, url, domain, keyword, status)
 VALUES (%s, %s, %s, %s, %s, %s)
 ON CONFLICT (url, keyword, crawl_date) DO UPDATE SET
     crawled_at = EXCLUDED.crawled_at,
-    status     = CASE WHEN crawl_log.status = 'ok' THEN 'ok' ELSE EXCLUDED.status END
+    status     = EXCLUDED.status
+WHERE EXCLUDED.status = 'ok' OR crawl_log.status <> 'ok'
 """
 
 

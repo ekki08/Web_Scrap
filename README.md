@@ -12,13 +12,16 @@ together with the matching paragraphs.
   `max_pages` limit. `www.` and non-`www.` count as the same site.
 - **Fair between sites**: the crawler takes turns, so with several start URLs the page
   limit is shared instead of being used up by the first site.
+- **Articles first**: links that look like articles (a date or a long headline in the
+  address) are opened before menu pages.
 - **Polite by default**: checks `robots.txt`, uses an honest User-Agent and
   waits a configurable delay between requests.
 - **Retries that make sense**: network errors and 429/5xx responses are retried
   with backoff; other 4xx errors (401, 403, 404) are not retried, since a
   retry would get the same error.
-- **Whole-word keyword matching** on the visible page text only
-  (`trump` does not match `trumpet`; `<script>`/`<style>` are ignored).
+- **Whole-word matching in real content only**: the headline and paragraphs count,
+  menus, sidebars and footers do not (`trump` does not match `trumpet`).
+- **Topics with several wordings**: "Fed" can cover both `Fed` and `Federal Reserve`.
 - **Daily de-duplication**: each page is remembered together with the keywords it
   was checked for. Running again the same day skips pages already checked for all
   of your keywords (and keeps crawling from the links found on them, so every run
@@ -43,12 +46,21 @@ Choose what to look for by editing **`keywords.json`** (no code changes needed):
 
 ```json
 {
-  "keywords": ["Trump", "interest rate", "inflation"],
-  "start_urls": ["https://www.foxbusiness.com/", "https://www.nasdaq.com/"],
-  "max_pages": 50,
+  "keywords": [
+    "Trump",
+    {"name": "Interest rate", "match": ["interest rate", "interest rates"]},
+    {"name": "Fed", "match": ["Fed", "Federal Reserve"], "case_sensitive": true}
+  ],
+  "start_urls": ["https://www.foxbusiness.com/", "https://www.cnbc.com/"],
+  "max_pages": 60,
   "delay": 1.0
 }
 ```
+
+An entry is either a plain word or a topic: `name` is what appears in the results,
+`match` lists the wordings counted together, and `case_sensitive` (optional) keeps
+`Fed` from matching "fed up". Topics can be added or removed at any time. Changing the
+wordings of an existing topic makes its earlier numbers not directly comparable.
 
 All keywords are checked during **one crawl**, so each page is fetched only once
 however many keywords you track. Then run from the project root:
@@ -70,7 +82,7 @@ python -m spiders.keyword_spider --help
 | Option | Default | Meaning |
 |---|---|---|
 | `--config` | `keywords.json` | config file to use |
-| `--keyword` | from config | one or more keywords (overrides the config) |
+| `--keyword` | from config | one or more keywords or topic names (overrides the config) |
 | `--urls` | from config | start URLs; crawling stays on these sites |
 | `--max-pages` | from config (50) | maximum pages fetched per run |
 | `--delay` | from config (1.0) | seconds between requests |
@@ -108,7 +120,7 @@ two records):
 |---|---|
 | `scraped_at` | timestamp of the fetch |
 | `url`, `domain`, `title` | where the match was found |
-| `keyword`, `count` | keyword and number of whole-word hits on the page |
+| `keyword`, `count` | keyword and number of whole-word hits in the headline and paragraphs |
 | `paragraphs` | up to 5 paragraphs containing the keyword (joined with ` \| ` in CSV) |
 
 At the end of each run the log shows, per site, how many pages were read, matched,
@@ -189,6 +201,7 @@ request and every push to `main` (see `.github/workflows/tests.yml`).
 - Some sites block automated clients or sit behind a paywall (for example Reuters
   returns HTTP 401). The crawler logs these and moves on rather than trying to get
   around them, so prefer sites that allow crawling in `start_urls`.
-- Matching is a whole-word phrase match, so `Brent Crude Oil` will not match
-  "Brent crude". Add each wording you care about as its own keyword.
+- Matching is a whole-word phrase match, so `yield` will not match "yields". List each
+  wording you care about under `match`.
+- Text that a site loads with JavaScript is not visible to the crawler.
 - `logs/` and `wb_storage/` are git-ignored.

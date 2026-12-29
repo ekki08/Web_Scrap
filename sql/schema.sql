@@ -37,5 +37,6 @@ SELECT l.crawl_date, l.domain, l.keyword,
 FROM crawl_log l
 LEFT JOIN keyword_mentions m
        ON m.url = l.url AND m.keyword = l.keyword AND m.scrape_date = l.crawl_date
+      AND m.scraped_at >= l.crawled_at  -- only matches found by the latest check
 WHERE l.status = 'ok'
 GROUP BY l.crawl_date, l.domain, l.keyword;

@@ -1,13 +1,19 @@
 {
-  "keywords": ["Brent Crude", "interest rate", "inflation"],
+  "keywords": [
+    "Trump",
+    "China",
+    "Inflation",
+    {"name": "AI", "match": ["AI", "artificial intelligence"]},
+    {"name": "Fed", "match": ["Fed", "Federal Reserve"], "case_sensitive": true},
+    {"name": "Yield", "match": ["yield", "yields"]},
+    {"name": "Interest rate", "match": ["interest rate", "interest rates"]},
+    {"name": "Brent crude", "match": ["Brent crude", "Brent oil"]}
+  ],
   "start_urls": [
     "https://www.foxbusiness.com/",
-    "https://www.nasdaq.com/",
     "https://www.cnbc.com/",
-    "https://www.reuters.com/",
-    "https://www.bloomberg.com/",
-    "https://www.wsj.com/"
+    "https://finance.yahoo.com/"
   ],
-  "max_pages": 50,
+  "max_pages": 60,
   "delay": 1.0
 }
