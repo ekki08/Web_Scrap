@@ -1,8 +1,8 @@
 """Keyword spider: crawls news sites and records pages that mention your keywords.
 
 Edit keywords.json, then run from the project root:
-    python -m spiders.example_spiders
-    python -m spiders.example_spiders --keyword "interest rate" --max-pages 30
+    python -m spiders.keyword_spider
+    python -m spiders.keyword_spider --keyword "interest rate" --max-pages 30
 """
 import argparse
 import os
@@ -28,10 +28,18 @@ DEFAULT_START_URLS = [
 ]
 
 
+def file_label(text):
+    """Turn a keyword into a short, safe file name part: 'Interest Rate' -> 'interest_rate'."""
+    cleaned = "".join(c if c.isalnum() else " " for c in text.lower())
+    return "_".join(cleaned.split()) or "keyword"
+
+
 class BaseSpider:
     def __init__(self, name, delay=1.0, logger=None, storage=None, request_manager=None,
-                 db=None):
+                 db=None, save_json=False, split_files=False):
         self.name = name
+        self.save_json = save_json      # also write a JSON copy of each CSV
+        self.split_files = split_files  # one file per keyword instead of one per run
         self.db = db  # optional PostgresStorage; when set, items are also saved to PostgreSQL
         self.logger = logger or LoggerManager(name=name)
         self.storage = storage or Storage()
@@ -46,6 +54,10 @@ class BaseSpider:
         """Return the list of URLs to start from."""
         return self.start_urls
 
+    def tracked_keywords(self):
+        """Keywords a page is checked for; used to decide if a page is already done today."""
+        return []
+
     def parse(self, html, url):
         """Must be overridden: return None, one dict, or an iterable of dicts."""
         raise NotImplementedError
@@ -59,21 +71,33 @@ class BaseSpider:
         return list(parsed)
 
     def save_data(self):
+        """Write this run's items to one CSV named after the spider; return the paths written.
+
+        With `split_files` there is one file per keyword instead, and with `save_json`
+        every CSV also gets a JSON copy.
+        """
         if not self.data:
             self.logger.warning("No data to save.")
             return None
         stamp = datetime.now().strftime("%H%M%S")
-        csv_path = self.storage.save_csv(f"{self.name}_{stamp}.csv", self.data)
-        json_path = self.storage.save_json(f"{self.name}_{stamp}.json", self.data)
-        self.logger.info(f"Data saved to: {csv_path}, {json_path}")
+        groups = {}
+        for item in self.data:
+            label = item.get("keyword") if self.split_files else None
+            groups.setdefault(file_label(label or self.name), []).append(item)
+        paths = []
+        for label, items in groups.items():
+            paths.append(self.storage.save_csv(f"{label}_{stamp}.csv", items))
+            if self.save_json:
+                paths.append(self.storage.save_json(f"{label}_{stamp}.json", items))
+        self.logger.info(f"Data saved to: {', '.join(paths)}")
         if self.db is not None:
             # Files are already written, so a database problem never loses the run.
             try:
                 rows = self.db.save_items(self.data)
                 self.logger.info(f"Saved {rows} row(s) to PostgreSQL.")
             except Exception as e:
-                self.logger.error(f"PostgreSQL save failed (CSV/JSON still saved): {e}")
-        return csv_path, json_path
+                self.logger.error(f"PostgreSQL save failed (files still saved): {e}")
+        return paths
 
     def run(self, max_pages=50, follow_links=True, recrawl_today=False, debug=False):
         """Crawl breadth-first, staying on the start URLs' websites.
@@ -101,15 +125,22 @@ class BaseSpider:
         for url in start_urls:
             scheduler.add_url(url)
 
-        already_today = set() if recrawl_today else self.storage.load_scraped()
-        if already_today:
-            self.logger.info(f"{len(already_today)} URL(s) already scraped today will be skipped.")
+        tracked = self.tracked_keywords()
+        history = self.storage.load_history()
+        if history and not recrawl_today:
+            self.logger.info(f"{len(history)} URL(s) already checked today; they are skipped "
+                             f"unless a tracked keyword is new.")
 
         while scheduler.has_pending() and stats["fetched"] < max_pages:
             url = scheduler.get_next_url()
 
-            if url in already_today:
+            if not recrawl_today and self.storage.is_done(url, tracked):
                 stats["skipped_today"] += 1
+                # Don't fetch it again, but keep crawling from the links found earlier.
+                if follow_links:
+                    for link in self.storage.links_for(url):
+                        if normalize_domain(urlparse(link).netloc) in self.allowed_domains:
+                            scheduler.add_url(link)
                 continue
             if not self.requests.can_fetch(url):
                 stats["blocked_robots"] += 1
@@ -126,14 +157,14 @@ class BaseSpider:
             items = self._as_list(self.parse(response.text, url))
             self.data.extend(items)
             stats["items"] += len(items)
-            self.storage.mark_scraped(url)
-            already_today.add(url)
+            links = (self.parser.extract_links(response.text, url, self.allowed_domains)
+                     if follow_links else [])
+            self.storage.mark_scraped(url, tracked, links if follow_links else None)
             if debug:
                 for item in items:
                     print(item)
 
             if follow_links:
-                links = self.parser.extract_links(response.text, url, self.allowed_domains)
                 added = sum(scheduler.add_url(link) for link in links)
                 self.logger.info(f"{len(items)} item(s), {added} new link(s) queued from {url}")
 
@@ -161,10 +192,13 @@ class KeywordSpider(BaseSpider):
         self.keywords = clean_keywords(keywords)
         if not self.keywords:
             raise ValueError("KeywordSpider needs at least one keyword.")
-        label = self.keywords[0] if len(self.keywords) == 1 else f"{len(self.keywords)}_keywords"
-        safe_name = "".join(c if c.isalnum() else "_" for c in label).strip("_") or "keyword"
-        super().__init__(f"{safe_name}_spider", **kwargs)
+        # Names the result file: trump_101430.csv for one keyword, mentions_101430.csv for several.
+        label = self.keywords[0] if len(self.keywords) == 1 else "mentions"
+        super().__init__(file_label(label), **kwargs)
         self.start_urls = list(urls) if urls else list(DEFAULT_START_URLS)
+
+    def tracked_keywords(self):
+        return self.keywords
 
     def parse(self, html, url):
         """Return one item per keyword found on the page (None when none are found)."""
@@ -203,6 +237,9 @@ def main(argv=None):
     ap.add_argument("--debug", action="store_true", help="print each item as it is found")
     ap.add_argument("--db", action="store_true",
                     help="also save results to PostgreSQL (settings from .env)")
+    ap.add_argument("--json", action="store_true", help="also save a JSON copy of each CSV file")
+    ap.add_argument("--split", action="store_true",
+                    help="save one file per keyword instead of one file per run")
     args = ap.parse_args(argv)
 
     try:
@@ -227,7 +264,8 @@ def main(argv=None):
         db = PostgresStorage()
         db.ensure_schema()  # fail fast on bad credentials, before crawling
 
-    spider = KeywordSpider(keywords=keywords, urls=urls, delay=delay, db=db)
+    spider = KeywordSpider(keywords=keywords, urls=urls, delay=delay, db=db,
+                           save_json=args.json, split_files=args.split)
     spider.logger.info(f"Tracking {len(spider.keywords)} keyword(s): {', '.join(spider.keywords)}")
     try:
         spider.run(max_pages=max_pages, follow_links=not args.no_follow,

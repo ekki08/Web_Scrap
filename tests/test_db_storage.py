@@ -1,10 +1,11 @@
 import json
+import os
 from datetime import date, datetime
 
 from core.db_storage import PostgresStorage, item_to_row
 from core.Logger_manager import LoggerManager
 from core.storage import Storage
-from spiders.example_spiders import KeywordSpider
+from spiders.keyword_spider import KeywordSpider
 from tests.fakes import FakeRequestManager
 
 ITEM = {"scraped_at": "2026-12-10T09:30:00", "url": "https://news.com/a", "domain": "news.com",
@@ -102,9 +103,10 @@ def test_spider_writes_to_db(tmp_path):
 
 def test_db_failure_keeps_files(tmp_path):
     spider, logger = _spider(tmp_path, FakeConn(fail=True))
-    csv_path, json_path = spider.save_data() if spider.run(max_pages=5) is not None else (None, None)
+    spider.run(max_pages=5)
+    paths = spider.save_data()
     logger.close()
-    assert csv_path and json_path  # files written even though the DB failed
+    assert paths and all(os.path.exists(p) for p in paths)  # files written even though the DB failed
 
 
 def test_non_utf8_server_error_is_readable():

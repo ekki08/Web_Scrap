@@ -19,11 +19,32 @@ def test_csv_joins_lists_and_json_roundtrip(tmp_path):
 
 def test_daily_history_persists(tmp_path):
     first = Storage(base_dir=str(tmp_path), day="2026-01-01")
-    first.load_scraped()
-    first.mark_scraped("https://a.com/1")
+    first.load_history()
+    first.mark_scraped("https://a.com/1", ["Gold"], ["https://a.com/2"])
 
     same_day = Storage(base_dir=str(tmp_path), day="2026-01-01")
-    assert same_day.load_scraped() == {"https://a.com/1"}
+    same_day.load_history()
+    assert same_day.is_done("https://a.com/1", ["gold"])           # case-insensitive
+    assert same_day.links_for("https://a.com/1") == ["https://a.com/2"]
+    assert not same_day.is_done("https://a.com/other", ["gold"])
 
     next_day = Storage(base_dir=str(tmp_path), day="2026-01-02")
-    assert next_day.load_scraped() == set()
+    assert next_day.load_history() == {}
+
+
+def test_page_is_not_done_for_a_new_keyword(tmp_path):
+    s = Storage(base_dir=str(tmp_path), day="2026-01-01")
+    s.load_history()
+    s.mark_scraped("https://a.com/1", ["gold"], [])
+    assert s.is_done("https://a.com/1", ["gold"])
+    assert not s.is_done("https://a.com/1", ["gold", "oil"])
+    s.mark_scraped("https://a.com/1", ["oil"])                      # links kept when not given
+    assert s.is_done("https://a.com/1", ["gold", "oil"])
+
+
+def test_old_list_format_is_rechecked(tmp_path):
+    s = Storage(base_dir=str(tmp_path), day="2026-01-01")
+    with open(s.history_path, "w", encoding="utf-8") as f:
+        json.dump(["https://a.com/1"], f)
+    s.load_history()
+    assert not s.is_done("https://a.com/1", ["gold"])
