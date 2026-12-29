@@ -18,3 +18,15 @@ def test_fifo_and_no_requeue_after_pop():
     assert s.get_next_url() == "https://b"
     assert not s.has_pending()
     assert s.get_next_url() is None
+
+
+def test_sites_take_turns():
+    s = Scheduler()
+    for u in ("https://www.a.com/1", "https://a.com/2", "https://a.com/3", "https://b.com/1"):
+        s.add_url(u)
+    order = []
+    while s.has_pending():
+        order.append(s.get_next_url())
+    assert order == ["https://www.a.com/1", "https://b.com/1", "https://a.com/2", "https://a.com/3"]
+    s.add_url("https://b.com/2")  # a site can come back after its queue ran empty
+    assert s.size() == 1 and s.get_next_url() == "https://b.com/2"

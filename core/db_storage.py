@@ -30,6 +30,32 @@ CREATE TABLE IF NOT EXISTS {TABLE} (
 );
 CREATE INDEX IF NOT EXISTS idx_{TABLE}_keyword_date ON {TABLE} (keyword, scrape_date);
 CREATE INDEX IF NOT EXISTS idx_{TABLE}_domain ON {TABLE} (domain);
+
+-- Every page visited, once per keyword it was checked for, matched or not. This is what
+-- separates "the keyword was not mentioned" from "the page was not checked".
+CREATE TABLE IF NOT EXISTS crawl_log (
+    id         BIGSERIAL PRIMARY KEY,
+    crawled_at TIMESTAMP NOT NULL,
+    crawl_date DATE      NOT NULL,
+    url        TEXT      NOT NULL,
+    domain     TEXT      NOT NULL,
+    keyword    TEXT      NOT NULL,
+    status     TEXT      NOT NULL CHECK (status IN ('ok', 'failed', 'blocked')),
+    CONSTRAINT uq_crawl_log_url_keyword_day UNIQUE (url, keyword, crawl_date)
+);
+
+-- One row per day + site + keyword, ready for a dashboard.
+CREATE OR REPLACE VIEW keyword_daily AS
+SELECT l.crawl_date, l.domain, l.keyword,
+       COUNT(*)                                        AS pages_checked,
+       COUNT(m.id)                                     AS pages_with_keyword,
+       ROUND(100.0 * COUNT(m.id) / COUNT(*), 1)        AS pct_pages,
+       COALESCE(SUM(m.mention_count), 0)               AS mentions
+FROM crawl_log l
+LEFT JOIN {TABLE} m
+       ON m.url = l.url AND m.keyword = l.keyword AND m.scrape_date = l.crawl_date
+WHERE l.status = 'ok'
+GROUP BY l.crawl_date, l.domain, l.keyword;
 """
 
 # One row per (url, keyword, day). Re-scraping the same page on the same day
@@ -44,6 +70,15 @@ ON CONFLICT (url, keyword, scrape_date) DO UPDATE SET
     title         = EXCLUDED.title,
     mention_count = EXCLUDED.mention_count,
     paragraphs    = EXCLUDED.paragraphs
+"""
+
+# A page that was read once today stays 'ok' even if a later attempt fails.
+LOG_UPSERT_SQL = """
+INSERT INTO crawl_log (crawled_at, crawl_date, url, domain, keyword, status)
+VALUES (%s, %s, %s, %s, %s, %s)
+ON CONFLICT (url, keyword, crawl_date) DO UPDATE SET
+    crawled_at = EXCLUDED.crawled_at,
+    status     = CASE WHEN crawl_log.status = 'ok' THEN 'ok' ELSE EXCLUDED.status END
 """
 
 
@@ -126,13 +161,21 @@ class PostgresStorage:
 
     def save_items(self, items):
         """Upsert all items in one transaction. Returns the number of rows written."""
-        rows = [item_to_row(i) for i in items]
+        return self._write(UPSERT_SQL, [item_to_row(i) for i in items])
+
+    def save_pages(self, pages, keywords):
+        """Log every visited page, one row per keyword it was checked for."""
+        return self._write(LOG_UPSERT_SQL, [
+            (p["crawled_at"], p["crawled_at"].date(), p["url"], p["domain"], keyword, p["status"])
+            for p in pages for keyword in keywords])
+
+    def _write(self, sql, rows):
         if not rows:
             return 0
         conn = self.connect()
         try:
             with conn.cursor() as cur:
-                cur.executemany(UPSERT_SQL, rows)
+                cur.executemany(sql, rows)
             conn.commit()
         except Exception:
             conn.rollback()

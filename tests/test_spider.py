@@ -155,3 +155,23 @@ def test_split_gives_one_file_per_keyword(tmp_path):
     # "oil" was never found, so it has no file.
     assert saved_files(tmp_path, ["Trump", "interest rate", "oil"], split_files=True) == {
         "trump.csv": ["Trump"], "interest_rate.csv": ["interest rate"]}
+
+
+def test_page_limit_is_shared_between_sites(tmp_path):
+    pages = {}
+    for site in ("https://a.com", "https://b.com", "https://c.com"):
+        pages[site + "/"] = "".join(f'<a href="/{i}">x</a>' for i in range(20))
+        pages.update({f"{site}/{i}": "<p>gold</p>" for i in range(20)})
+    rm = FakeRequestManager(pages, blocked={"https://a.com/0"})
+    logger = LoggerManager(name="test_share", base_dir=str(tmp_path / "logs"))
+    spider = KeywordSpider("gold", urls=["https://a.com/", "https://b.com/", "https://c.com/"],
+                           logger=logger, storage=Storage(base_dir=str(tmp_path / "out"), day="2026-01-01"),
+                           request_manager=rm)
+    spider.run(max_pages=12)
+    logger.close()
+
+    summary = spider.site_summary()
+    assert sum(n["ok"] for n in summary.values()) == 12
+    assert all(3 <= n["ok"] <= 5 for n in summary.values())
+    assert summary["a.com"]["blocked"] == 1
+    assert summary["b.com"]["matched"] == summary["b.com"]["ok"] - 1  # all but the homepage

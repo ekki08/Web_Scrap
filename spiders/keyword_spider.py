@@ -47,6 +47,7 @@ class BaseSpider:
         self.parser = Parser()
         self.start_urls = []
         self.data = []
+        self.pages = []  # every page visited: {"crawled_at", "url", "domain", "status"}
         self.allowed_domains = set()
         self.stats = {}
 
@@ -99,8 +100,35 @@ class BaseSpider:
                 self.logger.error(f"PostgreSQL save failed (files still saved): {e}")
         return paths
 
+    def _log_page(self, url, status):
+        self.pages.append({"crawled_at": datetime.now().replace(microsecond=0),
+                           "url": url, "status": status,
+                           "domain": normalize_domain(urlparse(url).netloc)})
+
+    def save_pages(self):
+        """Log all visited pages to PostgreSQL, including those without a match."""
+        if self.db is None:
+            return
+        try:
+            self.db.save_pages(self.pages, self.tracked_keywords())
+            self.logger.info(f"Logged {len(self.pages)} visited page(s) to PostgreSQL.")
+        except Exception as e:
+            self.logger.error(f"PostgreSQL crawl log failed: {e}")
+
+    def site_summary(self):
+        """Return {site: {"ok", "failed", "blocked", "matched"}} for this run."""
+        summary = {site: {"ok": 0, "failed": 0, "blocked": 0, "matched": 0}
+                   for site in sorted(self.allowed_domains)}
+        for page in self.pages:
+            summary[page["domain"]][page["status"]] += 1
+        for url in {item["url"] for item in self.data if "url" in item}:
+            site = normalize_domain(urlparse(url).netloc)
+            if site in summary:
+                summary[site]["matched"] += 1
+        return summary
+
     def run(self, max_pages=50, follow_links=True, recrawl_today=False, debug=False):
-        """Crawl breadth-first, staying on the start URLs' websites.
+        """Crawl breadth-first, staying on the start URLs' websites and taking turns between them.
 
         :param max_pages: maximum number of pages fetched this run
         :param follow_links: discover and queue same-site links
@@ -144,6 +172,7 @@ class BaseSpider:
                 continue
             if not self.requests.can_fetch(url):
                 stats["blocked_robots"] += 1
+                self._log_page(url, "blocked")
                 self.logger.warning(f"Blocked by robots.txt, skipping: {url}")
                 continue
 
@@ -151,9 +180,11 @@ class BaseSpider:
             response = self.requests.get(url)
             if response is None:
                 stats["failed"] += 1
+                self._log_page(url, "failed")
                 continue
 
             stats["fetched"] += 1
+            self._log_page(url, "ok")
             items = self._as_list(self.parse(response.text, url))
             self.data.extend(items)
             stats["items"] += len(items)
@@ -173,6 +204,10 @@ class BaseSpider:
 
         self.stats = stats
         self.save_data()
+        self.save_pages()
+        for site, n in self.site_summary().items():
+            self.logger.info(f"  {site}: {n['ok']} page(s) read, {n['matched']} with a keyword, "
+                             f"{n['failed']} failed, {n['blocked']} blocked by robots.txt")
         self.logger.info(
             f"Spider '{self.name}' finished. Fetched {stats['fetched']}, items {stats['items']}, "
             f"failed {stats['failed']}, robots-blocked {stats['blocked_robots']}, "

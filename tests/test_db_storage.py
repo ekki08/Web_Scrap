@@ -121,3 +121,14 @@ def test_non_utf8_server_error_is_readable():
         assert False, "should raise"
     except ConnectionError as e:
         assert "«postgres»" in str(e) and "password" in str(e)
+
+
+def test_pages_without_a_match_are_logged(tmp_path):
+    conn = FakeConn()
+    spider, logger = _spider(tmp_path, conn)
+    spider.run(max_pages=5)
+    logger.close()
+    sql, rows = conn.executed[-1]
+    assert "INSERT INTO crawl_log" in sql
+    assert [(r[2], r[4], r[5]) for r in rows] == [
+        ("https://news.com/", "gold", "ok"), ("https://news.com/a", "gold", "ok")]

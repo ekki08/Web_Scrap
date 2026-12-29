@@ -10,6 +10,8 @@ together with the matching paragraphs.
 
 - **Same-site breadth-first crawl** from one or more start URLs, with a
   `max_pages` limit. `www.` and non-`www.` count as the same site.
+- **Fair between sites**: the crawler takes turns, so with several start URLs the page
+  limit is shared instead of being used up by the first site.
 - **Polite by default**: checks `robots.txt`, uses an honest User-Agent and
   waits a configurable delay between requests.
 - **Retries that make sense**: network errors and 429/5xx responses are retried
@@ -109,7 +111,9 @@ two records):
 | `keyword`, `count` | keyword and number of whole-word hits on the page |
 | `paragraphs` | up to 5 paragraphs containing the keyword (joined with ` \| ` in CSV) |
 
-At the end of each run the log shows a summary: pages fetched, items found,
+At the end of each run the log shows, per site, how many pages were read, matched,
+failed or blocked, which makes sites that refuse crawlers easy to spot. It ends with
+a summary: pages fetched, items found,
 failures, pages blocked by `robots.txt`, pages skipped because they were
 already checked today for all of your keywords, and invalid start URLs.
 
@@ -130,8 +134,19 @@ scraping the same page again on the same day updates that row instead of
 adding a duplicate. The CSV file is still written, and if the database
 save fails the file is kept and the error is logged.
 
+Every visited page is also logged in `crawl_log`, even without a match, so "not
+mentioned" can be told apart from "not checked". The view `keyword_daily` combines both
+tables into one row per **day + site + keyword** with `pages_checked`,
+`pages_with_keyword`, `pct_pages` and `mentions`. Use it for dashboards: a percentage
+stays comparable when the number of pages changes. When combining sites or days, divide
+the summed columns instead of averaging `pct_pages`.
+
+Use `--db` on every run. Pages checked without it are remembered as done for the day
+and would be missing from the database.
+
 `sql/example_queries.sql` has ready-to-use queries: the latest rows, the daily
-trend per keyword, the top sites, and the matching paragraphs unpacked from JSONB.
+trend per keyword, the top sites, the matching paragraphs unpacked from JSONB, the
+share of pages per keyword, and which sites fail or block the crawler.
 
 ## Project layout
 
@@ -144,9 +159,9 @@ core/
   Logger_manager.py   console + file logging
   request_manager.py  HTTP session, delay, retries, robots.txt, proxy rotation
   parser.py           HTML parsing, link extraction, keyword matching, URL validation
-  scheduler.py        FIFO URL queue that never repeats a URL
+  scheduler.py        URL queue that takes turns between sites and never repeats a URL
   storage.py          dated CSV (and optional JSON) output and daily history (keywords and links per page)
-  db_storage.py       PostgreSQL table creation and upsert of results
+  db_storage.py       PostgreSQL tables, dashboard view and upserts
 sql/                  schema and example analysis queries
 spiders/
   keyword_spider.py   BaseSpider (crawl loop) and KeywordSpider, plus the CLI
