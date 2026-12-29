@@ -20,8 +20,36 @@ def clean_keywords(values):
     return result
 
 
+def parse_topics(values):
+    """Turn the "keywords" setting into {name: {"match": [wordings], "case_sensitive": bool}}.
+
+    Each entry is a plain keyword, or a topic with several wordings:
+        "Trump"
+        {"name": "Fed", "match": ["Fed", "Federal Reserve"], "case_sensitive": true}
+    """
+    if isinstance(values, (str, dict)):
+        values = [values]
+    topics, seen = {}, set()
+    for value in values or []:
+        if isinstance(value, dict):
+            name = str(value.get("name") or "").strip()
+            if not name:
+                raise ValueError(f'Topic needs a "name": {value}')
+            match = clean_keywords(value.get("match")) or [name]
+            case_sensitive = value.get("case_sensitive", False)
+            if not isinstance(case_sensitive, bool):
+                raise ValueError(f'"case_sensitive" must be true or false in topic "{name}"')
+        else:
+            name = str(value).strip()
+            match, case_sensitive = [name], False
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            topics[name] = {"match": match, "case_sensitive": case_sensitive}
+    return topics
+
+
 def load_config(path=None):
-    """Read the config file and return a dict with keywords, start_urls, max_pages, delay.
+    """Read the config file and return a dict with topics, start_urls, skip_paths, max_pages, delay.
 
     Raises FileNotFoundError / ValueError with a clear message when the file is
     missing, is not valid JSON, or has no keywords.
@@ -35,12 +63,13 @@ def load_config(path=None):
     except json.JSONDecodeError as e:
         raise ValueError(f"{path} is not valid JSON (line {e.lineno}, column {e.colno}): {e.msg}") from None
 
-    keywords = clean_keywords(raw.get("keywords"))
-    if not keywords:
+    topics = parse_topics(raw.get("keywords"))
+    if not topics:
         raise ValueError(f"{path} has no keywords. Add some under the \"keywords\" list.")
     return {
-        "keywords": keywords,
+        "topics": topics,
         "start_urls": list(raw.get("start_urls") or []),
+        "skip_paths": clean_keywords(raw.get("skip_paths")),
         "max_pages": int(raw.get("max_pages", 50)),
         "delay": float(raw.get("delay", 1.0)),
     }

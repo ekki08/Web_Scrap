@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from core.config import clean_keywords, load_config
+from core.config import clean_keywords, load_config, parse_topics
 
 
 def write(tmp_path, data, raw=False):
@@ -19,7 +19,7 @@ def test_clean_keywords():
 
 def test_load_config_defaults(tmp_path):
     cfg = load_config(write(tmp_path, {"keywords": ["gold"]}))
-    assert cfg == {"keywords": ["gold"], "start_urls": [], "max_pages": 50, "delay": 1.0}
+    assert cfg == {"topics": {"gold": {"match": ["gold"], "case_sensitive": False}}, "start_urls": [], "skip_paths": [], "max_pages": 50, "delay": 1.0}
 
 
 def test_load_config_values(tmp_path):
@@ -40,4 +40,22 @@ def test_errors_are_clear(tmp_path):
 def test_bom_file_is_accepted(tmp_path):
     p = tmp_path / "k.json"
     p.write_bytes(b"\xef\xbb\xbf" + json.dumps({"keywords": ["gold"]}).encode())
-    assert load_config(str(p))["keywords"] == ["gold"]
+    assert list(load_config(str(p))["topics"]) == ["gold"]
+
+
+def test_topics_mix_plain_words_and_several_wordings():
+    topics = parse_topics([" Trump ", "trump", {"name": "Fed", "match": ["Fed", "Federal Reserve"],
+                                                "case_sensitive": True}, {"name": "Oil"}])
+    assert topics == {
+        "Trump": {"match": ["Trump"], "case_sensitive": False},
+        "Fed": {"match": ["Fed", "Federal Reserve"], "case_sensitive": True},
+        "Oil": {"match": ["Oil"], "case_sensitive": False}}
+    with pytest.raises(ValueError, match="name"):
+        parse_topics([{"match": ["x"]}])
+    with pytest.raises(ValueError, match="true or false"):
+        parse_topics([{"name": "x", "case_sensitive": "false"}])
+
+
+def test_project_config_is_valid():
+    cfg = load_config()
+    assert cfg["topics"] and cfg["start_urls"]

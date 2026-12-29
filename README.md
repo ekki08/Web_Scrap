@@ -10,13 +10,18 @@ together with the matching paragraphs.
 
 - **Same-site breadth-first crawl** from one or more start URLs, with a
   `max_pages` limit. `www.` and non-`www.` count as the same site.
+- **Fair between sites**: the crawler takes turns, so with several start URLs the page
+  limit is shared instead of being used up by the first site.
+- **Articles first**: links that look like articles (a date or a long headline in the
+  address) are opened before menu pages.
 - **Polite by default**: checks `robots.txt`, uses an honest User-Agent and
   waits a configurable delay between requests.
 - **Retries that make sense**: network errors and 429/5xx responses are retried
   with backoff; other 4xx errors (401, 403, 404) are not retried, since a
   retry would get the same error.
-- **Whole-word keyword matching** on the visible page text only
-  (`trump` does not match `trumpet`; `<script>`/`<style>` are ignored).
+- **Whole-word matching in real content only**: the headline and paragraphs count,
+  menus, sidebars and footers do not (`trump` does not match `trumpet`).
+- **Topics with several wordings**: "Fed" can cover both `Fed` and `Federal Reserve`.
 - **Daily de-duplication**: each page is remembered together with the keywords it
   was checked for. Running again the same day skips pages already checked for all
   of your keywords (and keeps crawling from the links found on them, so every run
@@ -41,12 +46,25 @@ Choose what to look for by editing **`keywords.json`** (no code changes needed):
 
 ```json
 {
-  "keywords": ["Trump", "interest rate", "inflation"],
-  "start_urls": ["https://www.foxbusiness.com/", "https://www.nasdaq.com/"],
-  "max_pages": 50,
+  "keywords": [
+    "Trump",
+    {"name": "Interest rate", "match": ["interest rate", "interest rates"]},
+    {"name": "Fed", "match": ["Fed", "Federal Reserve"], "case_sensitive": true}
+  ],
+  "start_urls": ["https://www.foxbusiness.com/", "https://www.cnbc.com/"],
+  "skip_paths": ["/personal-finance/"],
+  "max_pages": 150,
   "delay": 1.0
 }
 ```
+
+An entry is either a plain word or a topic: `name` is what appears in the results,
+`match` lists the wordings counted together, and `case_sensitive` (optional) keeps
+`Fed` from matching "fed up". Topics can be added or removed at any time. Changing the
+wordings of an existing topic makes its earlier numbers not directly comparable.
+
+`skip_paths` lists site sections to leave out, such as evergreen guides that would
+distort news counts. It applies to links the crawler finds, not to `start_urls`.
 
 All keywords are checked during **one crawl**, so each page is fetched only once
 however many keywords you track. Then run from the project root:
@@ -68,7 +86,7 @@ python -m spiders.keyword_spider --help
 | Option | Default | Meaning |
 |---|---|---|
 | `--config` | `keywords.json` | config file to use |
-| `--keyword` | from config | one or more keywords (overrides the config) |
+| `--keyword` | from config | one or more keywords or topic names (overrides the config) |
 | `--urls` | from config | start URLs; crawling stays on these sites |
 | `--max-pages` | from config (50) | maximum pages fetched per run |
 | `--delay` | from config (1.0) | seconds between requests |
@@ -106,10 +124,12 @@ two records):
 |---|---|
 | `scraped_at` | timestamp of the fetch |
 | `url`, `domain`, `title` | where the match was found |
-| `keyword`, `count` | keyword and number of whole-word hits on the page |
+| `keyword`, `count` | keyword and number of whole-word hits in the headline and paragraphs |
 | `paragraphs` | up to 5 paragraphs containing the keyword (joined with ` \| ` in CSV) |
 
-At the end of each run the log shows a summary: pages fetched, items found,
+At the end of each run the log shows, per site, how many pages were read, matched,
+failed or blocked, which makes sites that refuse crawlers easy to spot. It ends with
+a summary: pages fetched, items found,
 failures, pages blocked by `robots.txt`, pages skipped because they were
 already checked today for all of your keywords, and invalid start URLs.
 
@@ -130,8 +150,19 @@ scraping the same page again on the same day updates that row instead of
 adding a duplicate. The CSV file is still written, and if the database
 save fails the file is kept and the error is logged.
 
+Every visited page is also logged in `crawl_log`, even without a match, so "not
+mentioned" can be told apart from "not checked". The view `keyword_daily` combines both
+tables into one row per **day + site + keyword** with `pages_checked`,
+`pages_with_keyword`, `pct_pages` and `mentions`. Use it for dashboards: a percentage
+stays comparable when the number of pages changes. When combining sites or days, divide
+the summed columns instead of averaging `pct_pages`.
+
+Use `--db` on every run. Pages checked without it are remembered as done for the day
+and would be missing from the database.
+
 `sql/example_queries.sql` has ready-to-use queries: the latest rows, the daily
-trend per keyword, the top sites, and the matching paragraphs unpacked from JSONB.
+trend per keyword, the top sites, the matching paragraphs unpacked from JSONB, the
+share of pages per keyword, and which sites fail or block the crawler.
 
 ## Project layout
 
@@ -144,9 +175,9 @@ core/
   Logger_manager.py   console + file logging
   request_manager.py  HTTP session, delay, retries, robots.txt, proxy rotation
   parser.py           HTML parsing, link extraction, keyword matching, URL validation
-  scheduler.py        FIFO URL queue that never repeats a URL
+  scheduler.py        URL queue that takes turns between sites and never repeats a URL
   storage.py          dated CSV (and optional JSON) output and daily history (keywords and links per page)
-  db_storage.py       PostgreSQL table creation and upsert of results
+  db_storage.py       PostgreSQL tables, dashboard view and upserts
 sql/                  schema and example analysis queries
 spiders/
   keyword_spider.py   BaseSpider (crawl loop) and KeywordSpider, plus the CLI
@@ -174,6 +205,7 @@ request and every push to `main` (see `.github/workflows/tests.yml`).
 - Some sites block automated clients or sit behind a paywall (for example Reuters
   returns HTTP 401). The crawler logs these and moves on rather than trying to get
   around them, so prefer sites that allow crawling in `start_urls`.
-- Matching is a whole-word phrase match, so `Brent Crude Oil` will not match
-  "Brent crude". Add each wording you care about as its own keyword.
+- Matching is a whole-word phrase match, so `yield` will not match "yields". List each
+  wording you care about under `match`.
+- Text that a site loads with JavaScript is not visible to the crawler.
 - `logs/` and `wb_storage/` are git-ignored.

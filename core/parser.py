@@ -5,6 +5,8 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 
 SKIP_LINK_PREFIXES = ("#", "mailto:", "javascript:", "tel:")
+DATE_IN_PATH = re.compile(r"/20\d\d/\d{1,2}/")
+VIDEO_SECTIONS = {"video", "videos", "watch"}
 
 
 def normalize_domain(netloc):
@@ -25,6 +27,26 @@ def is_valid_url(url):
     except ValueError:
         return False
     return "." in parsed.hostname
+
+
+def looks_like_article(url):
+    """Guess from the address whether a page is an article rather than a menu page.
+
+    Articles usually have a date (/2026/12/29/...) or a long headline
+    (/markets/stocks-rise-after-fed-meeting) in the path.
+    """
+    path = urlparse(url).path.lower()
+    parts = [p for p in path.split("/") if p]
+    if not parts or VIDEO_SECTIONS & set(parts):
+        return False
+    return bool(DATE_IN_PATH.search(path)) or parts[-1].count("-") >= 3
+
+
+def in_skipped_path(url, skip_paths):
+    """True if the address contains one of the folders, e.g. "/personal-finance/"."""
+    path = urlparse(url).path.lower().rstrip("/") + "/"
+    folders = (s.strip().strip("/").lower() for s in skip_paths)
+    return any(f"/{folder}/" in path for folder in folders if folder)
 
 
 class Parser:
@@ -64,35 +86,46 @@ class Parser:
         return links
 
     @staticmethod
-    def keyword_pattern(keyword):
-        """Whole-word, case-insensitive match: 'trump' does not match 'trumpet'."""
-        return re.compile(r"(?<!\w)" + re.escape(keyword.strip()) + r"(?!\w)", re.IGNORECASE)
+    def keyword_pattern(keyword, case_sensitive=False):
+        """Whole-word match for one wording or a list: 'trump' does not match 'trumpet'."""
+        words = [keyword] if isinstance(keyword, str) else keyword
+        # Longest first, so "interest rates" wins over "interest rate".
+        options = "|".join(re.escape(w.strip()) for w in sorted(words, key=len, reverse=True))
+        return re.compile(rf"(?<!\w)(?:{options})(?!\w)", 0 if case_sensitive else re.IGNORECASE)
 
-    def find_keyword(self, html, keyword, max_paragraphs=5):
-        """Count whole-word keyword hits in the visible text of a page.
+    def find_keyword(self, html, keyword, max_paragraphs=5, case_sensitive=False):
+        """Count whole-word hits in the headline and paragraphs of a page.
 
-        Returns None when the keyword does not appear, otherwise a dict with
-        the page title, hit count and up to `max_paragraphs` matching paragraphs.
+        Menus, sidebars and footers are ignored. The headline is counted once, even
+        though it is usually both the page title and the main heading (h1).
+
+        :param keyword: one wording, or a list of wordings counted together
+        :return: None when nothing matches, otherwise a dict with the page title,
+                 hit count and up to `max_paragraphs` matching paragraphs
         """
         soup = html if isinstance(html, BeautifulSoup) else self.parse_html(html)
         for tag in soup(["script", "style", "noscript"]):
             tag.decompose()  # ignore code/CSS, count only text people can read
 
-        pattern = self.keyword_pattern(keyword)
-        count = len(pattern.findall(soup.get_text(" ", strip=True)))
-        if count == 0:
-            return None
+        pattern = self.keyword_pattern(keyword, case_sensitive)
+        title = soup.title.get_text(strip=True) if soup.title else ""
+        headlines = [title] + [h.get_text(" ", strip=True) for h in soup.find_all("h1")]
+        count = max(len(pattern.findall(text)) for text in headlines)
 
         paragraphs = []
         for p in soup.find_all("p"):
+            # Skip page furniture, and paragraphs already covered by an outer one.
+            if p.find_parent(["nav", "aside", "footer", "p"]):
+                continue
             text = p.get_text(" ", strip=True)
-            if pattern.search(text) and text not in paragraphs:
+            hits = len(pattern.findall(text))
+            if hits and text not in paragraphs:
+                count += hits
                 paragraphs.append(text)
-            if len(paragraphs) >= max_paragraphs:
-                break
 
-        title = soup.title.get_text(strip=True) if soup.title else ""
-        return {"title": title, "count": count, "paragraphs": paragraphs}
+        if count == 0:
+            return None
+        return {"title": title, "count": count, "paragraphs": paragraphs[:max_paragraphs]}
 
     def parse_json(self, content):
         try:

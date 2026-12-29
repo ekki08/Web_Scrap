@@ -5,7 +5,7 @@ import re
 
 from core.Logger_manager import LoggerManager
 from core.storage import Storage
-from spiders.keyword_spider import KeywordSpider, file_label
+from spiders.keyword_spider import KeywordSpider, file_label, main
 from tests.fakes import FakeRequestManager
 
 PAGES = {
@@ -155,3 +155,73 @@ def test_split_gives_one_file_per_keyword(tmp_path):
     # "oil" was never found, so it has no file.
     assert saved_files(tmp_path, ["Trump", "interest rate", "oil"], split_files=True) == {
         "trump.csv": ["Trump"], "interest_rate.csv": ["interest rate"]}
+
+
+def test_page_limit_is_shared_between_sites(tmp_path):
+    pages = {}
+    for site in ("https://a.com", "https://b.com", "https://c.com"):
+        pages[site + "/"] = "".join(f'<a href="/{i}">x</a>' for i in range(20))
+        pages.update({f"{site}/{i}": "<p>gold</p>" for i in range(20)})
+    rm = FakeRequestManager(pages, blocked={"https://a.com/0"})
+    logger = LoggerManager(name="test_share", base_dir=str(tmp_path / "logs"))
+    spider = KeywordSpider("gold", urls=["https://a.com/", "https://b.com/", "https://c.com/"],
+                           logger=logger, storage=Storage(base_dir=str(tmp_path / "out"), day="2026-01-01"),
+                           request_manager=rm)
+    spider.run(max_pages=12)
+    logger.close()
+
+    summary = spider.site_summary()
+    assert sum(n["ok"] for n in summary.values()) == 12
+    assert all(3 <= n["ok"] <= 5 for n in summary.values())
+    assert summary["a.com"]["blocked"] == 1
+    assert summary["b.com"]["matched"] == summary["b.com"]["ok"] - 1  # all but the homepage
+
+
+def test_topic_wordings_and_recheck_when_they_change(tmp_path):
+    pages = {"https://news.com/": "<p>The Federal Reserve met.</p>"}
+
+    def crawl(match):
+        rm = FakeRequestManager(pages)
+        logger = LoggerManager(name="test_topic", base_dir=str(tmp_path / "logs"))
+        spider = KeywordSpider([{"name": "Fed", "match": match}], urls=["https://news.com/"],
+                               logger=logger, request_manager=rm,
+                               storage=Storage(base_dir=str(tmp_path / "out"), day="2026-01-01"))
+        data = spider.run()
+        logger.close()
+        return [d["keyword"] for d in data], len(rm.fetched)
+
+    assert crawl(["Fed"]) == ([], 1)
+    assert crawl(["Fed"]) == ([], 0)                       # already checked today
+    assert crawl(["Fed", "Federal Reserve"]) == (["Fed"], 1)  # new wording -> checked again
+
+
+def test_keyword_option_uses_wordings_from_config(tmp_path, monkeypatch):
+    config = tmp_path / "k.json"
+    config.write_text(json.dumps({"keywords": [{"name": "Fed", "match": ["Federal Reserve"]}, "oil"]}))
+    used = {}
+    logger = LoggerManager(name="test_cli", base_dir=str(tmp_path / "logs"))
+    monkeypatch.setattr("spiders.keyword_spider.LoggerManager", lambda name: logger)
+    monkeypatch.setattr("spiders.keyword_spider.Storage", lambda: Storage(base_dir=str(tmp_path / "out")))
+    monkeypatch.setattr(KeywordSpider, "run", lambda self, **kw: used.update(self.topics))
+    main(["--config", str(config), "--keyword", "fed", "gold"])
+    logger.close()
+    assert used == {"Fed": {"match": ["Federal Reserve"], "case_sensitive": False},
+                    "gold": {"match": ["gold"], "case_sensitive": False}}
+
+
+def test_skipped_sections_are_not_followed(tmp_path):
+    pages = {"https://news.com/": '<a href="/personal-finance/best-cd-rates-of-2026">g</a><a href="/a">a</a>',
+             "https://news.com/a": "<p>gold</p>"}
+
+    def crawl(**options):
+        rm = FakeRequestManager(pages)
+        logger = LoggerManager(name="test_skip", base_dir=str(tmp_path / "logs"))
+        spider = KeywordSpider("gold", urls=["https://news.com/"], logger=logger, request_manager=rm,
+                               storage=Storage(base_dir=str(tmp_path / "out"), day="2026-01-01"),
+                               skip_paths=["/personal-finance/"], **options)
+        spider.run()
+        logger.close()
+        return rm.fetched
+
+    assert crawl() == ["https://news.com/", "https://news.com/a"]
+    assert crawl() == []  # links remembered from the first run are filtered too
