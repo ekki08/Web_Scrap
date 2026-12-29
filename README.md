@@ -52,7 +52,8 @@ Choose what to look for by editing **`keywords.json`** (no code changes needed):
     {"name": "Fed", "match": ["Fed", "Federal Reserve"], "case_sensitive": true}
   ],
   "start_urls": ["https://www.foxbusiness.com/", "https://www.cnbc.com/"],
-  "max_pages": 60,
+  "skip_paths": ["/personal-finance/"],
+  "max_pages": 150,
   "delay": 1.0
 }
 ```
@@ -61,6 +62,9 @@ An entry is either a plain word or a topic: `name` is what appears in the result
 `match` lists the wordings counted together, and `case_sensitive` (optional) keeps
 `Fed` from matching "fed up". Topics can be added or removed at any time. Changing the
 wordings of an existing topic makes its earlier numbers not directly comparable.
+
+`skip_paths` lists site sections to leave out, such as evergreen guides that would
+distort news counts. It applies to links the crawler finds, not to `start_urls`.
 
 All keywords are checked during **one crawl**, so each page is fetched only once
 however many keywords you track. Then run from the project root:

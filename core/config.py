@@ -49,7 +49,7 @@ def parse_topics(values):
 
 
 def load_config(path=None):
-    """Read the config file and return a dict with topics, start_urls, max_pages, delay.
+    """Read the config file and return a dict with topics, start_urls, skip_paths, max_pages, delay.
 
     Raises FileNotFoundError / ValueError with a clear message when the file is
     missing, is not valid JSON, or has no keywords.
@@ -69,6 +69,7 @@ def load_config(path=None):
     return {
         "topics": topics,
         "start_urls": list(raw.get("start_urls") or []),
+        "skip_paths": clean_keywords(raw.get("skip_paths")),
         "max_pages": int(raw.get("max_pages", 50)),
         "delay": float(raw.get("delay", 1.0)),
     }

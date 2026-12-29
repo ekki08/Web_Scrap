@@ -14,6 +14,7 @@
     "https://www.cnbc.com/",
     "https://finance.yahoo.com/"
   ],
-  "max_pages": 60,
+  "skip_paths": ["/personal-finance/", "/select/"],
+  "max_pages": 150,
   "delay": 1.0
 }

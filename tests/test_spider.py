@@ -207,3 +207,21 @@ def test_keyword_option_uses_wordings_from_config(tmp_path, monkeypatch):
     logger.close()
     assert used == {"Fed": {"match": ["Federal Reserve"], "case_sensitive": False},
                     "gold": {"match": ["gold"], "case_sensitive": False}}
+
+
+def test_skipped_sections_are_not_followed(tmp_path):
+    pages = {"https://news.com/": '<a href="/personal-finance/best-cd-rates-of-2026">g</a><a href="/a">a</a>',
+             "https://news.com/a": "<p>gold</p>"}
+
+    def crawl(**options):
+        rm = FakeRequestManager(pages)
+        logger = LoggerManager(name="test_skip", base_dir=str(tmp_path / "logs"))
+        spider = KeywordSpider("gold", urls=["https://news.com/"], logger=logger, request_manager=rm,
+                               storage=Storage(base_dir=str(tmp_path / "out"), day="2026-01-01"),
+                               skip_paths=["/personal-finance/"], **options)
+        spider.run()
+        logger.close()
+        return rm.fetched
+
+    assert crawl() == ["https://news.com/", "https://news.com/a"]
+    assert crawl() == []  # links remembered from the first run are filtered too

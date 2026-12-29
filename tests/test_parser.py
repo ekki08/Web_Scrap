@@ -1,4 +1,4 @@
-from core.parser import Parser, is_valid_url, looks_like_article, normalize_domain
+from core.parser import Parser, in_skipped_path, is_valid_url, looks_like_article, normalize_domain
 
 HTML = """
 <html><head><title>Markets</title><script>var trump = 1;</script></head>
@@ -83,3 +83,12 @@ def test_looks_like_article():
                 "https://finance.yahoo.com/quote/AAPL/", "https://www.cnbc.com/personal-finance/",
                 "https://www.cnbc.com/video/2026/12/29/stocks-rise-after-fed-meeting.html"):
         assert not looks_like_article(url), url
+
+
+def test_in_skipped_path():
+    skip = ["/personal-finance/", "select"]
+    assert in_skipped_path("https://finance.yahoo.com/personal-finance/banking/best-cd-rates", skip)
+    assert in_skipped_path("https://www.cnbc.com/Select", skip)
+    assert not in_skipped_path("https://www.cnbc.com/2026/12/29/fed-select-committee.html", skip)
+    assert not in_skipped_path("https://finance.yahoo.com/personal-finance-news-today", skip)
+    assert not in_skipped_path("https://a.com/x", ["", "/"])

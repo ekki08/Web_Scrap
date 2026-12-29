@@ -19,7 +19,7 @@ def test_clean_keywords():
 
 def test_load_config_defaults(tmp_path):
     cfg = load_config(write(tmp_path, {"keywords": ["gold"]}))
-    assert cfg == {"topics": {"gold": {"match": ["gold"], "case_sensitive": False}}, "start_urls": [], "max_pages": 50, "delay": 1.0}
+    assert cfg == {"topics": {"gold": {"match": ["gold"], "case_sensitive": False}}, "start_urls": [], "skip_paths": [], "max_pages": 50, "delay": 1.0}
 
 
 def test_load_config_values(tmp_path):

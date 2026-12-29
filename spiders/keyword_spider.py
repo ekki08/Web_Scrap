@@ -17,7 +17,7 @@ if _ROOT not in sys.path:
 
 from core.Logger_manager import LoggerManager
 from core.config import DEFAULT_CONFIG_PATH, load_config, parse_topics
-from core.parser import Parser, is_valid_url, normalize_domain
+from core.parser import Parser, in_skipped_path, is_valid_url, normalize_domain
 from core.request_manager import RequestManager
 from core.scheduler import Scheduler
 from core.storage import Storage
@@ -36,7 +36,7 @@ def file_label(text):
 
 class BaseSpider:
     def __init__(self, name, delay=1.0, logger=None, storage=None, request_manager=None,
-                 db=None, save_json=False, split_files=False):
+                 db=None, save_json=False, split_files=False, skip_paths=()):
         self.name = name
         self.save_json = save_json      # also write a JSON copy of each CSV
         self.split_files = split_files  # one file per keyword instead of one per run
@@ -45,6 +45,7 @@ class BaseSpider:
         self.storage = storage or Storage()
         self.requests = request_manager or RequestManager(delay=delay, logger=self.logger)
         self.parser = Parser()
+        self.skip_paths = list(skip_paths)  # site sections whose links are never followed
         self.start_urls = []
         self.data = []
         self.pages = []  # every page visited: {"crawled_at", "url", "domain", "status"}
@@ -171,7 +172,8 @@ class BaseSpider:
                 # Don't fetch it again, but keep crawling from the links found earlier.
                 if follow_links:
                     for link in self.storage.links_for(url):
-                        if normalize_domain(urlparse(link).netloc) in self.allowed_domains:
+                        if (normalize_domain(urlparse(link).netloc) in self.allowed_domains
+                                and not in_skipped_path(link, self.skip_paths)):
                             scheduler.add_url(link)
                 continue
             if not self.requests.can_fetch(url):
@@ -200,7 +202,8 @@ class BaseSpider:
                     print(item)
 
             if follow_links:
-                added = sum(scheduler.add_url(link) for link in links)
+                added = sum(scheduler.add_url(link) for link in links
+                            if not in_skipped_path(link, self.skip_paths))
                 self.logger.info(f"{len(items)} item(s), {added} new link(s) queued from {url}")
 
         if scheduler.has_pending():
@@ -295,7 +298,7 @@ def main(argv=None):
     try:
         # With --keyword the config file is optional; without it the file is required.
         if args.keyword and not args.config and not os.path.exists(DEFAULT_CONFIG_PATH):
-            cfg = {"topics": {}, "start_urls": [], "max_pages": 50, "delay": 1.0}
+            cfg = {"topics": {}, "start_urls": [], "skip_paths": [], "max_pages": 50, "delay": 1.0}
         else:
             cfg = load_config(args.config)
     except (FileNotFoundError, ValueError) as e:
@@ -321,7 +324,8 @@ def main(argv=None):
         db.ensure_schema()  # fail fast on bad credentials, before crawling
 
     spider = KeywordSpider(keywords=keywords, urls=urls, delay=delay, db=db,
-                           save_json=args.json, split_files=args.split)
+                           save_json=args.json, split_files=args.split,
+                           skip_paths=cfg["skip_paths"])
     spider.logger.info(f"Tracking {len(spider.keywords)} keyword(s): {', '.join(spider.keywords)}")
     try:
         spider.run(max_pages=max_pages, follow_links=not args.no_follow,

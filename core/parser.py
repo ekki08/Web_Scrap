@@ -42,6 +42,13 @@ def looks_like_article(url):
     return bool(DATE_IN_PATH.search(path)) or parts[-1].count("-") >= 3
 
 
+def in_skipped_path(url, skip_paths):
+    """True if the address contains one of the folders, e.g. "/personal-finance/"."""
+    path = urlparse(url).path.lower().rstrip("/") + "/"
+    folders = (s.strip().strip("/").lower() for s in skip_paths)
+    return any(f"/{folder}/" in path for folder in folders if folder)
+
+
 class Parser:
     def __init__(self, parser_type="html.parser"):
         """
