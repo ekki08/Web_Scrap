@@ -15,6 +15,7 @@ env/
 # Logs and scraped outputs
 logs/
 wb_storage/
+dashboard_data/
 
 # Editor / OS files
 .vscode/

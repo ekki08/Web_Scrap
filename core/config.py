@@ -1,6 +1,7 @@
 """Load the crawl settings (keywords, start URLs, limits) from keywords.json."""
 import json
 import os
+from datetime import date
 
 from core import PROJECT_ROOT
 
@@ -49,7 +50,8 @@ def parse_topics(values):
 
 
 def load_config(path=None):
-    """Read the config file and return a dict with topics, start_urls, skip_paths, max_pages, delay.
+    """Read the config file and return a dict with topics, start_urls, skip_paths, max_pages,
+    delay, dashboard_start.
 
     Raises FileNotFoundError / ValueError with a clear message when the file is
     missing, is not valid JSON, or has no keywords.
@@ -72,4 +74,5 @@ def load_config(path=None):
         "skip_paths": clean_keywords(raw.get("skip_paths")),
         "max_pages": int(raw.get("max_pages", 50)),
         "delay": float(raw.get("delay", 1.0)),
+        "dashboard_start": date.fromisoformat(raw.get("dashboard_start", "2000-01-01")),
     }

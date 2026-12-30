@@ -164,6 +164,22 @@ and would be missing from the database.
 trend per keyword, the top sites, the matching paragraphs unpacked from JSONB, the
 share of pages per keyword, and which sites fail or block the crawler.
 
+## Dashboard data (Tableau Public)
+
+Tableau Public reads files, not PostgreSQL, so export the data first:
+
+```powershell
+python -m core.export
+```
+
+This writes two files to `dashboard_data/`:
+
+- `keyword_daily.csv`: pages checked and pages with the keyword, per day, site and keyword
+- `articles.csv`: titles and links of the matching pages
+
+`dashboard_start` in `keywords.json` sets the first day to include. In the dashboard,
+calculate the share as `SUM(pages_with_keyword) / SUM(pages_checked)`.
+
 ## Project layout
 
 ```
@@ -177,6 +193,7 @@ core/
   parser.py           HTML parsing, link extraction, keyword matching, URL validation
   scheduler.py        URL queue that takes turns between sites and never repeats a URL
   storage.py          dated CSV (and optional JSON) output and daily history (keywords and links per page)
+  export.py           CSV export for dashboards
   db_storage.py       PostgreSQL tables, dashboard view and upserts
 sql/                  schema and example analysis queries
 spiders/
@@ -208,4 +225,4 @@ request and every push to `main` (see `.github/workflows/tests.yml`).
 - Matching is a whole-word phrase match, so `yield` will not match "yields". List each
   wording you care about under `match`.
 - Text that a site loads with JavaScript is not visible to the crawler.
-- `logs/` and `wb_storage/` are git-ignored.
+- `logs/`, `wb_storage/` and `dashboard_data/` are git-ignored.
