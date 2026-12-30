@@ -3,6 +3,7 @@
     "Trump",
     "China",
     "Inflation",
+    "Gold",
     {"name": "AI", "match": ["AI", "artificial intelligence"]},
     {"name": "Fed", "match": ["Fed", "Federal Reserve"], "case_sensitive": true},
     {"name": "Yield", "match": ["yield", "yields"]},
@@ -12,7 +13,8 @@
   "start_urls": [
     "https://www.foxbusiness.com/",
     "https://www.cnbc.com/",
-    "https://finance.yahoo.com/"
+    "https://finance.yahoo.com/",
+    "https://www.kitco.com/"
   ],
   "skip_paths": ["/personal-finance/", "/select/"],
   "max_pages": 150,
